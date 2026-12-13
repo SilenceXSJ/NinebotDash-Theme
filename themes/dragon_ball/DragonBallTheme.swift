@@ -49,6 +49,8 @@ private struct DBLayout {
     let radius: Double
     let actorX: Double
     let actorY: Double
+    let navEdge: Double
+    let navActorX: Double
     let footer: DashRect
     let tires: DashRect
 }
@@ -67,39 +69,48 @@ private func dbLayout(_ sp: DashScreenProfile, _ m: DashScaleMetrics) -> DBLayou
     var safe = hi - lo
     var tireTop = top + (bottom - top) * 0.50
     var dock = false
+    var navEdge = (hi - lo) * 0.273
     if let box = sp.floatingKeepout {
         if mirror || sp.floatingAnchor == KeepoutAnchor.topRight {
             safe = mirror ? hi - box.maxX : box.minX - lo
             tireTop = box.maxY
+            navEdge = box.width + mWx(m, 4.0)
             dock = true
         } else {
             bottom = dMin(bottom, box.minY)
         }
     }
     let u = dMin((bottom - top) / 436.0, safe / 610.0)
-    let r = dMin(146.0 * u, safe * 0.239)
-    let offset = dock ? safe * 0.707 : safe * 0.613
+    let r = dMin(137.0 * u, safe * 0.225)
+    let narrow = safe < 630.0 * u
+    let offset = dock ? safe * (narrow ? 0.75 : (mirror ? 0.733 : 0.72)) : safe * 0.68
     let ox = mirror ? hi - offset : lo + offset
-    let ax = mirror ? hi - (offset - r) * 0.46 : lo + (offset - r) * 0.46
+    let ax = mirror ? hi - (offset - r) * 0.425 : lo + (offset - r) * 0.425
     let fy = bottom - 64.0 * u
     let footW = dock ? safe : hi - lo
     let tireW = dMin(196.0 * u, hi - lo - offset - r - 12.0 * u)
     let tx = mirror ? lo + mWx(m, 8.0) : hi - tireW - mWx(m, 8.0)
     return DBLayout(m: m, full: DashRect(x: 0.0, y: 0.0, width: sp.width, height: sp.height),
                     left: lo, right: hi, top: top, bottom: bottom, unit: u, direction: sign,
-                    orbX: ox, orbY: top + 154.0 * u, radius: r,
-                    actorX: ax, actorY: top + 170.0 * u,
+                    orbX: ox, orbY: top + 170.0 * u, radius: r,
+                    actorX: ax, actorY: top + 187.0 * u, navEdge: navEdge,
+                    navActorX: ox - sign * (r + 0.5 * (offset - r - navEdge)),
                     footer: DashRect(x: mirror ? hi - footW : lo, y: fy, width: footW, height: bottom - fy),
                     tires: DashRect(x: tx, y: tireTop + mHy(m, 6.0), width: tireW, height: 46.0 * u))
 }
 
-private func dbForm(_ ctx: DashThemeContext) -> Int {
+private func dbBand(_ x: Double, _ center: Double, _ half: Double) -> Double {
+    return smoothstep(dClamp(0.5 + (x - center) / (2.0 * half), 0.0, 1.0))
+}
+
+// Fractional poses give the two adjacent forms the same transition in
+// either direction without retaining state between FluxVM invocations.
+private func dbForm(_ ctx: DashThemeContext) -> Double {
     let speed = ctx.fx.speedFrac
-    if ctx.s.speedKmh < 3.0 || speed < 0.08 { return 1 }
-    if speed < 0.32 { return 2 }
-    if speed >= 0.92 { return 5 }
-    if speed >= 0.72 || (speed >= 0.66 && ctx.fx.loadOutFrac > 0.90) { return 4 }
-    return 3
+    let first = dMin(dbBand(ctx.s.speedKmh, 3.0, 0.50), dbBand(speed, 0.08, 0.018))
+    let early = dbBand(speed, 0.66, 0.019) * dbBand(ctx.fx.loadOutFrac, 0.9, 0.046)
+    let blue = dMax(dbBand(speed, 0.72, 0.021), early)
+    return 1.0 + first + dbBand(speed, 0.32, 0.025) + blue + dbBand(speed, 0.92, 0.018)
 }
 
 private func dbTint(_ form: Int) -> DashColor {
@@ -114,15 +125,28 @@ public func drawDragonBallTheme(canvas: DashCanvas, powerFX: PowerFXState, react
     let ctx = beginReactiveThemeFrame(themeKey: "dragon_ball", canvas: canvas, state: reactiveFX, powerFX: powerFX, s: s)
     let stage = resolveResponsiveStage(ctx: ctx, policy: UpperLayoutPolicy.swapUpperLeftWidget)
     let f = dbLayout(ctx.screen, ctx.metrics)
-    let form = dbForm(ctx)
-    let tint = dbTint(form)
+    let pose = dbForm(ctx)
+    let form = floorInt(pose)
+    // Narrow the crossfade as the speed stabilises. Parking precisely at
+    // a threshold should never leave two ghosted characters on screen.
+    let raw = dClamp(s.speedKmh / dMax(25.0, s.maxScaleKmh), 0.0, 1.0)
+    let moving = smoothstep(dClamp(dAbs(raw - ctx.fx.speedFrac) * 195.0, 0.0, 1.0))
+    let fraction = pose - toDouble(form)
+    let change = moving < 0.015 ? (fraction < 0.5 ? 0.0 : 1.0) : dbBand(fraction, 0.5, 0.39 * moving)
+    let tint = mixColor(dbTint(form), dbTint(form + 1), change)
     let t = ctx.fx.didSnap ? 1.35 : dRem(ctx.now, 3600.0)
-    canvas.drawImage(name: "bg_dawn", cx: f.full.midX, cy: f.full.midY, width: f.full.width, height: f.full.height,
+    canvas.drawImage(name: "bg_valley", cx: f.full.midX, cy: f.full.midY, width: f.full.width, height: f.full.height,
                      scaleX: f.direction)
     canvas.fillRect(rect: f.full, color: withAlpha(dbInk, 0.13))
     dbSparks(canvas, f, t, tint, form == 5 ? 58 : 27, 1.0)
     if !ctx.signals.isNitroActive {
-        dbHero(canvas, f, form, t, ctx.fx.loadOutFrac, stage.navMixEase, ctx.fx.didSnap)
+        dbHero(canvas, f, form, t, ctx.fx.speedFrac, ctx.fx.loadOutFrac, stage.navMixEase, ctx.fx.didSnap, 1.0 - change)
+        if change > 0.001 {
+            dbHero(canvas, f, form + 1, t, ctx.fx.speedFrac, ctx.fx.loadOutFrac, stage.navMixEase, ctx.fx.didSnap, change)
+            let burst = 4.0 * change * (1.0 - change) * moving
+            dbGlow(canvas, dLerp(f.actorX, f.navActorX, stage.navMixEase),
+                   f.actorY + stage.navMixEase * 70.0 * f.unit, 174.0 * f.unit, dbWhite, 0.74 * burst)
+        }
     }
     dbShade(canvas, f)
     canvas.drawRadialGradient(cx: f.orbX, cy: f.orbY, radius: f.radius * 1.24,
@@ -138,6 +162,7 @@ public func drawDragonBallTheme(canvas: DashCanvas, powerFX: PowerFXState, react
                               ctx: ctx, pal: dbPalette, frameStyle: NavFrameStyle.seamlessVignette)
     }
     dbOrb(canvas, f, s, t, 0.0, 0.0)
+    if !ctx.signals.isNitroActive { dbSky(canvas, f, stage.navMixEase, t) }
     if s.tirePressure.hasSamples && hasPriorityTirePressure(ctx) {
         dbTires(canvas, f, ctx)
     }
@@ -188,68 +213,209 @@ private func dbSparks(_ c: DashCanvas, _ f: DBLayout, _ t: Double, _ tint: DashC
     }
 }
 
-// Each cell has its own transparent gutter so interpolation cannot pull in its neighbour.
-private func dbFrame(_ c: DashCanvas, _ name: String, _ frame: Int, _ cols: Int, _ rows: Int,
-                     _ x: Double, _ y: Double, _ w: Double, _ h: Double, _ alpha: Double, _ sign: Double) {
-    let dx = (toDouble(cols - 1) * 0.5 - toDouble(frame % cols)) * w
-    let dy = (toDouble(rows - 1) * 0.5 - toDouble(frame / cols)) * h
+// Place the whole sky illustration inside the free span, including the whiskers.
+// Coordinates run from the rider towards the dial, even on a mirrored dashboard.
+private func dbSky(_ c: DashCanvas, _ f: DBLayout, _ nav: Double, _ t: Double) {
+    let u = f.unit
+    let d = f.direction
+    let home = d > 0.0 ? f.left : f.right
+    let width = f.footer.width
+    let wide = width > u * 730.0
+    let pad = wide ? 15.0 : 8.0
+    let start = dMax(f.navEdge + 3.0 * u, 209.0 * u) + nav * 5.0 * u
+    let w = width - start - pad * u
+    let h = (width < 630.0 * u ? 95.0 : 110.0) * u
+    let left = home + start * d
+    let top = f.top + (4.8 + 1.8 * dSin(t * 1.91)) * u
+    let ex = left + w * 0.223 * d
+    let ey = top + h * 0.637
+    dbGlow(c, ex, ey, h * 0.74, dbHoney, 0.23)
+    c.drawImage(name: "db_shenron", cx: left + d * w * 0.5, cy: top + h * 0.5, width: w, height: h, scaleX: d)
+    let eye = 0.42 + 0.58 * smoothstep(dClamp((dSin(t * 2.41) - 0.50) * 2.0, 0.0, 1.0))
+    dbGlow(c, ex, ey, 12.0 * u, rgba(255.0, 28.0, 0.0), eye)
+    dbShine(c, ex, ey, d * 4.8 * u, 2.3 * u, rgba(255.0, 67.0, 18.0, eye))
+    dbGlint(c, ex, ey, 2.9 * eye * u, withAlpha(dbWhite, eye))
+}
+
+// Rotate the clip with the sprite about its cell centre. A rectangular clip
+// around a rotated atlas would pick up triangular pieces of adjacent frames.
+private func dbCell(_ c: DashCanvas, _ name: String, _ i: Int, _ cols: Int, _ rows: Int,
+                    _ x: Double, _ y: Double, _ w: Double, _ h: Double, _ sign: Double,
+                    _ alpha: Double, _ angle: Double, _ add: Bool) {
+    if alpha < 0.005 { return }
+    let ax = (toDouble(i % cols) + 0.5) / toDouble(cols)
+    let ay = (toDouble(i / cols) + 0.5) / toDouble(rows)
     c.save()
-    c.clipRect(rect: DashRect(x: x - w * 0.5, y: y - h * 0.5, width: w, height: h))
-    c.drawImage(name: name, cx: x + dx * sign, cy: y + dy, width: w * toDouble(cols), height: h * toDouble(rows),
-                scaleX: sign, alpha: alpha)
+    if dAbs(angle) < 0.001 {
+        c.clipRect(rect: DashRect(x: x - w * 0.5, y: y - h * 0.5, width: w, height: h))
+    } else {
+        let a = angle * DASH_PI / 180.0
+        let dx = dCos(a) * w * 0.5
+        let dy = dSin(a) * w * 0.5
+        let vx = -dSin(a) * h * 0.5
+        let vy = dCos(a) * h * 0.5
+        let p = DashPath()
+        p.moveTo(x - dx - vx, y - dy - vy)
+        p.lineTo(x + dx - vx, y + dy - vy)
+        p.lineTo(x + dx + vx, y + dy + vy)
+        p.lineTo(x - dx + vx, y - dy + vy)
+        p.close()
+        c.clipPath(path: p, evenOdd: false)
+    }
+    c.drawImage(name: name, cx: x, cy: y, width: w * toDouble(cols), height: h * toDouble(rows),
+                anchorX: ax, anchorY: ay, rotationDeg: angle, scaleX: sign, alpha: alpha, additive: add)
     c.restore()
 }
 
-private func dbHero(_ c: DashCanvas, _ f: DBLayout, _ form: Int, _ t: Double, _ load: Double,
-                    _ nav: Double, _ snap: Bool) {
-    let u = f.unit * (1.0 - nav * 0.58)
-    let x = f.actorX + nav * 65.0 * f.unit * f.direction
-    let y = f.actorY + nav * 86.0 * f.unit + dSin(t * 3.2) * u * (form == 1 ? 9.0 : 2.2)
-    let alpha = 1.0 - nav * 0.71
-    let color = dbTint(form)
-    let breath = 0.5 + 0.5 * dSin(t * 4.2)
-    let h = (345.0 + 5.0 * breath) * u
-    dbGlow(c, x, y, h * 0.72, color, alpha * (0.48 + load * 0.31))
+private func dbLoop(_ tick: Double, _ last: Double) -> Double {
+    return last - dAbs(dRem(tick, 2.0 * last) - last)
+}
+
+private func dbPose(_ c: DashCanvas, _ f: DBLayout, _ form: Int, _ pos: Double, _ x: Double,
+                    _ y: Double, _ h: Double, _ stretch: Double, _ alpha: Double, _ angle: Double) {
+    var name = "db_rise"
+    var cols = 4
+    var rows = 4
+    var ratio = 296.0 / 374.0
     if form == 1 {
-        let frame = snap ? 3 : iMin(7, floorInt(dRem(t * 4.0, 11.0)))
-        for i in 0..<3 {
-            let tail = DashPath()
-            let ty = y + (82.0 + toDouble(i) * 6.5) * u
-            let ax = x - 80.0 * u * f.direction
-            let end = x - 310.0 * u * f.direction
-            tail.moveTo(ax, ty - 6.0 * u)
-            tail.quadTo(ax - 70.0 * u * f.direction, ty, end, ty - (26.0 + dSin(t * 4.0) * 9.0) * u)
-            tail.lineTo(ax, ty + 6.0 * u)
-            tail.close()
-            c.fillPath(path: tail, color: withAlpha(i == 1 ? dbWhite : dbHoney, alpha * 0.89))
-        }
-        dbGlow(c, x - 82.0 * u * f.direction, y + 92.0 * u, 84.0 * u, dbHoney, 0.74 * alpha)
-        dbFrame(c, "db_cloud", frame, 4, 2, x, y, 260.0 * u, 317.0 * u, alpha, f.direction)
-    } else if form == 2 {
-        let focus = (0.5 - 0.5 * dCos(t * 2.3)) * (0.42 + load * 0.58)
-        let frame = snap ? 1 : roundInt(7.0 * focus)
-        dbFrame(c, "db_rise", frame, 4, 4, x, y, h * 0.935, h, alpha, f.direction)
-    } else if form == 3 {
-        let surge = load > 0.65
-        let beat = floorInt(dRem(t * 4.0, 14.0))
-        var frame = 10
-        if beat < 2 { frame = 11 }
-        if beat == 2 || beat == 3 { frame = 8 }
-        if beat == 4 || beat == 5 { frame = 9 }
-        if beat == 9 || beat == 12 { frame = 14 }
-        if beat == 10 || beat == 11 { frame = 15 }
-        if surge && beat < 8 { frame = beat < 4 ? 12 : 13 }
-        if snap { frame = surge ? 12 : 9 }
-        dbFrame(c, "db_rise", frame, 4, 4, x, y, h * 0.935, h, alpha, f.direction)
-        if surge { dbLightning(c, f, x, y, u, t, alpha) }
+        name = "db_cloud"
+        rows = 2
+        ratio = 296.0 / 406.0
     } else if form == 4 {
-        let energy = dClamp(load * 0.85 + breath * 0.15, 0.0, 1.0)
-        dbCharge(c, f, x, y, h, energy * 0.79, alpha, t)
+        name = "db_blue"
+        rows = 3
+        ratio = 352.0 / 366.0
+    } else if form == 5 {
+        name = "db_silver"
+        cols = 5
+        rows = 1
+        ratio = 204.0 / 406.0
+    }
+    let k = floorInt(pos)
+    let next = form == 1 && k == 7 ? 0 : k + 1
+    let span = form == 1 || form == 4 ? 0.22 : 0.36
+    let blend = dbBand(pos - toDouble(k), 0.562, span * 0.5)
+    let w = h * ratio * (1.0 - stretch)
+    let height = h * (1.0 + stretch)
+    dbCell(c, name, k, cols, rows, x, y, w, height, f.direction, alpha * (1.0 - blend * blend), angle, false)
+    if blend > 0.003 {
+        dbCell(c, name, next, cols, rows, x, y, w, height, f.direction, alpha * blend, angle, false)
+    }
+}
+
+private func dbTail(_ c: DashCanvas, _ f: DBLayout, _ x: Double, _ y: Double,
+                    _ h: Double, _ t: Double, _ alpha: Double) {
+    let d = h * f.direction
+    for i in 0..<4 {
+        let j = toDouble(i)
+        let ay = y + (0.254 + j * 0.029) * h
+        let ax = x - 0.21 * d
+        let bx = x - 0.95 * d
+        let mid = ay + h * 0.065 * dSin(t * 5.5 + j * 0.54)
+        let tail = DashPath()
+        tail.moveTo(ax, ay - 0.033 * h)
+        tail.quadTo(ax - 0.33 * d, mid, bx, ay - h * 0.14)
+        tail.quadTo(ax - 0.33 * d, mid + h * 0.021, ax, ay + 0.035 * h)
+        tail.close()
+        c.fillPath(path: tail, color: withAlpha(i == 1 ? dbWhite : dbHoney, (0.97 - j * 0.15) * alpha))
+    }
+    dbGlow(c, x - 0.24 * d, y + 0.316 * h, h * 0.3, dbHoney, alpha * 0.78)
+}
+
+// The RGB emission plate and both light ribbons live behind the ink. Only
+// highlights, small arcs and motes pass in front of the actor.
+private func dbAura(_ c: DashCanvas, _ form: Int, _ x: Double, _ y: Double, _ h: Double,
+                    _ t: Double, _ load: Double, _ alpha: Double) {
+    let color = dbTint(form)
+    let high = form == 3
+    let quiet = form == 5
+    let radius = quiet ? 0.28 : (high ? 0.44 : 0.39)
+    let beat = 0.5 + 0.5 * dSin(t * (high ? 17.0 : 5.0))
+    let amount = (form == 2 ? 0.26 : 0.68) + 0.12 * beat + 0.16 * load
+    let palette = high ? 0 : (quiet ? 2 : 1)
+    dbGlow(c, x, y, 0.64 * h, quiet ? dbPurple : color, alpha * (0.62 + 0.17 * load))
+    dbCell(c, "db_light", palette, 3, 1, x, y - h * 0.02, h * radius * (2.52 + 0.18 * beat),
+           h * (1.33 + 0.14 * beat), 1.0, alpha * amount, 0.0, true)
+    dbCell(c, "db_light", palette, 3, 1, x, y + h * 0.02, h * radius * (2.22 - 0.11 * beat),
+           h * (1.30 - 0.08 * beat), -1.0, alpha * amount * 0.56, 0.0, true)
+    let count = high ? 18 : 12
+    for i in 0..<count {
+        let a = toDouble(i) * 2.4
+        let sign = i % 2 == 0 ? -1.0 : 1.0
+        let phase = t * (high ? 10.1 : 5.7) + a
+        let base = 0.34 - 0.64 * hashUnit(i, 9)
+        let bend = dSin(phase + 1.7 * dCos(a))
+        let length = 0.22 + 0.12 * dCos(phase) + 0.16 * hashUnit(i, 23)
+        let r = radius * (0.86 - base * base * 1.98 + 0.1 * bend)
+        let right = h * sign
+        let sx = x + right * r
+        let sy = y + h * base
+        let tip = x + right * (r * 0.95 + 0.081 * bend)
+        let top = dMax(y - h * 0.59, sy - h * length)
+        let p = DashPath()
+        p.moveTo(sx - 0.13 * right, sy + h * 0.08)
+        p.quadTo(sx + 0.079 * right, sy - h * 0.03, sx + right * 0.029, sy - h * 0.12)
+        p.quadTo(sx - right * 0.002, sy - h * 0.19, tip, top)
+        p.quadTo(tip - 0.116 * right, top + 0.11 * h, sx - 0.106 * right, sy - h * 0.08)
+        p.close()
+        c.fillPath(path: p, color: withAlpha(i % 3 == 0 ? dbWhite : color, amount * alpha * (0.27 + 0.12 * bend)))
+    }
+}
+
+private func dbMotes(_ c: DashCanvas, _ form: Int, _ x: Double, _ y: Double, _ h: Double,
+                     _ t: Double, _ alpha: Double) {
+    let count = form == 5 ? 32 : 16
+    for i in 0..<count {
+        let v = dRem(t * (0.43 + 0.56 * hashUnit(i, 7)) + hashUnit(i, 11), 1.0)
+        let d = i % 2 == 0 ? 1.0 : -1.0
+        let radius = (form == 5 ? 0.18 : 0.27) + 0.16 * hashUnit(i, 6) - 0.122 * v * v
+        let px = x + h * d * (radius + 0.032 * dSin(v * 13.0 + toDouble(i)))
+        let py = y + h * (0.43 - v * 0.95)
+        let a = alpha * dSin(v * DASH_PI)
+        let r = h * (0.002 + hashUnit(i, 9) * 0.005)
+        let color = form == 5 && i % 2 == 0 ? dbPurple : dbTint(form)
+        dbGlow(c, px, py, r * 6.1, color, a * 0.83)
+        if i % 4 == 0 {
+            dbGlint(c, px, py, r * 3.3, withAlpha(dbWhite, a))
+        } else {
+            c.drawLine(x1: px, y1: py, x2: px + r * d, y2: py - r * (form == 3 ? 5.1 : 1.6),
+                       color: withAlpha(dbWhite, a), width: r)
+        }
+    }
+}
+
+private func dbHero(_ c: DashCanvas, _ f: DBLayout, _ form: Int, _ t: Double, _ speed: Double,
+                    _ load: Double, _ nav: Double, _ snap: Bool, _ fade: Double) {
+    if fade < 0.005 { return }
+    let u = f.unit * (1.0 - nav * 0.56)
+    let breath = dSin(t * (form == 3 ? 12.0 : 4.1))
+    let force = (form == 3 || form == 4) ? load * u : 0.0
+    let alpha = fade
+    let x = dLerp(f.actorX, f.navActorX, nav) + dSin(t * 46.0) * force * f.direction
+    let y = f.actorY + nav * 70.0 * f.unit + dCos(t * 38.0) * force + dSin(t * 2.78) * u * (form == 5 ? 6.0 : 2.0)
+    let h = (form == 4 ? 295.0 : 307.0) * u
+    if form == 1 {
+        let lean = dClamp(speed / 0.08, 0.0, 1.0)
+        let angle = (1.2 + 6.4 * lean + 1.8 * dSin(t * 4.4)) * f.direction
+        let cx = x + 7.0 * dSin(t * 3.6) * u
+        let cy = y + (8.5 * dSin(t * 4.3) - 9.0) * u
+        dbTail(c, f, cx, cy, h, t, alpha)
+        dbPose(c, f, form, snap ? 3.0 : dRem(t * 10.5 + 3.0, 8.0), cx, cy, h, 0.008 * breath, alpha, angle)
     } else {
-        let frame = snap ? 3 : roundInt(3.0 * dClamp(0.8 - 0.65 * dCos(t * 1.85), 0.0, 1.0))
-        dbGlow(c, x, y, 196.0 * u, dbPurple, 0.76 * alpha)
-        dbFrame(c, "db_silver", frame, 2, 2, x, y, h * 0.682, h, alpha, f.direction)
-        dbSparks(c, f, t * 1.8, dbPurple, 30, alpha)
+        dbAura(c, form, x, y, h, t, load, alpha)
+        if form == 2 {
+            dbPose(c, f, form, snap ? 1.0 : dbLoop(t * 10.0, 7.0), x, y, h, 0.013 * breath, alpha, 0.0)
+        } else if form == 3 {
+            let pos = snap ? 5.0 : dbLoop(t * 12.0, 7.0)
+            dbPose(c, f, form, 8.0 + pos, x, y, h, 0.007 * breath, alpha, 0.0)
+            if load > 0.65 { dbLightning(c, f, x, y, u * 0.9, t, alpha) }
+        } else if form == 4 {
+            dbCharge(c, f, x, y, h, 0.29 + 0.54 * load + 0.06 * breath, alpha, t, snap)
+        } else {
+            let gaze = snap ? 4.0 : dbLoop(t * 10.0, 4.0)
+            dbPose(c, f, form, gaze, x, y, h, 0.008 * breath, alpha, 0.0)
+        }
+        dbMotes(c, form, x, y, h, t, alpha)
     }
 }
 
@@ -262,8 +428,16 @@ private func dbLightning(_ c: DashCanvas, _ f: DBLayout, _ x: Double, _ y: Doubl
         line.moveTo(x + sign * 65.0 * u, y - 158.0 * u)
         for k in 0..<9 {
             let spread = 67.0 + 42.0 * dSin(toDouble(k) * 0.36) + 41.0 * hashUnit(k + side * 11, tick)
-            let dx = spread - (k % 2 == 0 ? 18.0 : 0.0)
-            line.lineTo(x + sign * dx * u, y + (toDouble(k) * 32.0 - 125.0) * u)
+            let dx = spread - (k % 2 == 0 ? 26.0 : 0.0)
+            let px = x + sign * dx * u
+            let py = y + (toDouble(k) * 32.0 - 125.0) * u
+            line.lineTo(px, py)
+            if k == 2 || k == 5 {
+                line.lineTo(px + sign * 26.0 * u, py + 9.0 * u)
+                line.lineTo(px + sign * 15.0 * u, py + 14.0 * u)
+                line.lineTo(px + sign * 34.0 * u, py + 28.0 * u)
+                line.moveTo(px, py)
+            }
         }
         c.strokePath(path: line, color: withAlpha(dbBlue, 0.59 * alpha), lineWidth: mLine(f.m, 5.0))
         c.strokePath(path: line, color: withAlpha(dbWhite, 0.92 * alpha), lineWidth: mLine(f.m, 1.7))
@@ -271,38 +445,52 @@ private func dbLightning(_ c: DashCanvas, _ f: DBLayout, _ x: Double, _ y: Doubl
 }
 
 private func dbCharge(_ c: DashCanvas, _ f: DBLayout, _ x: Double, _ y: Double, _ h: Double,
-                      _ energy: Double, _ alpha: Double, _ t: Double) {
-    let index = roundInt(9.0 * energy)
-    dbFrame(c, "db_blue", index, 4, 3, x, y, h, h, alpha, f.direction)
-    let px = x - (index == 0 ? 0.21 : 0.242) * h * f.direction
-    let py = y + (0.11 - 0.05 * energy) * h
-    let r = h * (0.047 + 0.156 * energy + 0.009 * dSin(t * 8.0))
-    dbGlow(c, px, py, r * 2.1, dbBlue, alpha * 0.84)
+                      _ energy: Double, _ alpha: Double, _ t: Double, _ snap: Bool) {
+    let pos = snap ? 2.0 : dbLoop(t * 10.0, 5.0)
+    let stretch = 0.01 * dSin(t * 5.2) * energy
+    dbPose(c, f, 4, pos, x, y, h, stretch, alpha, 0.0)
+    let px = x - 0.237 * h * f.direction
+    let py = y + 0.105 * h
+    let r = h * (0.043 + 0.143 * energy + 0.008 * dSin(t * 13.0))
+    dbGlow(c, px, py, r * 2.2, dbBlue, alpha * 0.91)
     c.drawRadialGradient(cx: px, cy: py, radius: r,
                          colors: [withAlpha(dbWhite, alpha), withAlpha(dbWhite, alpha),
-                                  withAlpha(dbBlue, alpha * 0.62), withAlpha(dbBlue, 0.0)],
-                         locations: [0.0, 0.66, 0.91, 1.0])
+                                  withAlpha(dbBlue, alpha * 0.87), withAlpha(dbBlue, 0.0)],
+                         locations: [0.0, 0.57, 0.86, 1.0])
     for i in 0..<3 {
-        let a = toDouble(i) * 2.10 + t * 2.85
+        let a = toDouble(i) * 2.094 + t * 4.8
         let arc = DashPath()
-        for j in 0...6 {
-            let b = a + toDouble(j) * 0.215
-            let span = r * (1.07 + 0.25 * hashUnit(j + i * 7, floorInt(t * 15.0)))
+        let spiral = DashPath()
+        for j in 0...9 {
+            let k = toDouble(j)
+            let b = a + k * 0.163
+            let span = r * (1.04 + 0.17 * dSin(38.0 * t + 2.31 * k + a))
             let sx = px + dCos(b) * span
             let sy = py + dSin(b) * span
-            if j == 0 { arc.moveTo(sx, sy) } else { arc.lineTo(sx, sy) }
+            let vx = px + dCos(a + k * 0.22) * k * r * 0.097
+            let vy = py + dSin(a + k * 0.22) * k * r * 0.097
+            if j == 0 {
+                arc.moveTo(sx, sy)
+                spiral.moveTo(vx, vy)
+            } else {
+                arc.lineTo(sx, sy)
+                spiral.lineTo(vx, vy)
+            }
         }
-        c.strokePath(path: arc, color: withAlpha(dbWhite, 0.74 * alpha * energy), lineWidth: mLine(f.m, 1.45))
+        c.strokePath(path: arc, color: withAlpha(dbWhite, 0.93 * alpha * energy), lineWidth: mLine(f.m, 1.4))
+        c.strokePath(path: spiral, color: withAlpha(dbBlue, 0.59 * alpha), lineWidth: mLine(f.m, 1.45))
     }
     for i in 0..<16 {
-        let angle = toDouble(i) * 2.4 - t * 0.7
-        let v = 1.0 - dRem(t * 1.3 + hashUnit(i, 39), 1.0)
-        let dist = r + h * 0.24 * v
+        let angle = toDouble(i) * 2.4 - t * 0.73
+        let v = 1.0 - dRem(t * 1.63 + hashUnit(i, 39), 1.0)
+        let dist = r + h * 0.25 * v
         let dx = dCos(angle)
         let dy = dSin(angle)
-        c.drawLine(x1: px + dx * dist, y1: py + dy * dist, x2: px + dx * (dist + r * 0.21),
-                   y2: py + dy * (dist + r * 0.21), color: withAlpha(dbWhite, (1.0 - v) * alpha),
-                   width: mLine(f.m, 1.6))
+        let thread = DashPath()
+        thread.moveTo(px + dx * dist, py + dy * dist)
+        thread.quadTo(px + dx * (dist + r * 0.22), py + dy * (dist + r * 0.22),
+                      px + dCos(angle - 0.14) * (dist + r * 0.49), py + dSin(angle - 0.14) * (dist + r * 0.49))
+        c.strokePath(path: thread, color: withAlpha(dbWhite, (1.0 - v) * alpha), lineWidth: mLine(f.m, 1.35))
     }
 }
 
@@ -434,7 +622,8 @@ private func dbTires(_ c: DashCanvas, _ f: DBLayout, _ ctx: DashThemeContext) {
 private func dbCurve(_ f: DBLayout, _ v: Double) -> DashPoint {
     let w = f.right - f.left
     let x = (f.direction > 0.0 ? f.left : f.right) + f.direction * w * 0.746 * v
-    let y = f.footer.y - f.unit * (44.0 - 11.0 * dSin(v * 9.15) + 34.0 * v * v * v * v * v * v)
+    let lift = f.footer.width > 730.0 * f.unit ? 17.0 : 34.0
+    let y = f.footer.y - f.unit * (44.0 - 11.0 * dSin(v * 9.15) + lift * v * v * v * v * v * v)
     return DashPoint(x: x, y: y)
 }
 
@@ -557,25 +746,27 @@ public func drawDragonBallNitro(canvas: DashCanvas, ctx: NitroEffectContext) {
     let snap = fx.didSnap && fx.takeoverMix >= 0.999 && fx.strobeMix < 0.001
     let t = snap ? 1.58 : fx.effectTime
     let nav = smoothstep(ctx.reactiveFX.navMix)
-    let x = f.actorX + nav * 65.0 * f.unit * f.direction
-    let y = f.actorY + (86.0 * nav - 9.0) * f.unit
-    let h = f.unit * 329.0 * (1.0 - 0.58 * nav)
-    let opacity = 1.0 - 0.70 * nav
+    let x = dLerp(f.actorX, f.navActorX, nav)
+    let y = f.actorY + (70.0 * nav - 5.0) * f.unit
+    let h = f.unit * 295.0 * (1.0 - 0.56 * nav)
+    let opacity = 1.0 - 0.05 * nav
     let active = ctx.s.nitro.isEnabled && ctx.s.nitro.isActive
     if !active && !snap {
         dbImpact(c: canvas, f: f, time: t, alpha: fx.activeMix * 0.46)
         return
     }
-    let hold = dClamp(ctx.s.nitro.strobeDelaySec, 0.1, 3.0)
-    let build = smoothstep(dClamp(fx.entryElapsed / hold, 0.0, 1.0))
+    let hold = dClamp(ctx.s.nitro.strobeDelaySec, 0.0, 3.0)
+    let build = smoothstep(dClamp(fx.entryElapsed / dMax(hold, 0.01), 0.0, 1.0))
     let pulse = 0.5 - 0.5 * dCos(fx.strobePhase * DASH_PI * 2.0)
-    let silver = snap ? 1.0 : smoothstep(dClamp((fx.takeoverMix - 0.82) / 0.18, 0.0, 1.0))
-    let flight = smoothstep(dClamp((fx.shuttleMix - 0.44) / 0.56, 0.0, 1.0))
+    let elapsed = fx.entryElapsed - hold
+    let silver = snap ? 1.0 : dbBand(fx.takeoverMix, 0.90, 0.10)
+    let turn = fx.shuttleMix > 0.0 ? dClamp(elapsed * 14.0, 0.0, 5.0) : 0.0
+    let flight = dbBand(elapsed, 0.37, 0.075) * fx.shuttleMix
     let hit = flight * (1.0 - silver)
     let heat = dMax(build * fx.strobeMix, fx.shuttleMix * (1.0 - silver))
     canvas.save()
+    canvas.clipOutKeepouts()
     if ctx.reactiveFX.navMix > 0.01 {
-        // Keep the overlay behind the navigation slot without ticking the live state twice.
         let probe = beginReactiveThemeFrame(themeKey: "dragon_ball", canvas: canvas, state: ReactiveThemeState(),
                                            powerFX: PowerFXState(), s: ctx.s)
         let stage = resolveResponsiveStage(ctx: probe, policy: UpperLayoutPolicy.swapUpperLeftWidget)
@@ -591,27 +782,41 @@ public func drawDragonBallNitro(canvas: DashCanvas, ctx: NitroEffectContext) {
         }
         canvas.clipPath(path: outside, evenOdd: true)
     }
-    if fx.shuttleMix < 0.12 && !snap && silver < 0.01 {
-        let strength = 0.29 + 0.17 * pulse + fx.ignitionFlash * 0.34
-        dbGlow(canvas, x, y, h * 0.62, dbBlue, strength * opacity)
-        dbCharge(canvas, f, x + build * 15.0 * f.unit * f.direction, y, h,
-                 0.21 + 0.76 * build + 0.03 * pulse, opacity, t)
-    } else if fx.shuttleMix < 0.49 && silver < 0.01 {
-        dbFrame(canvas, "db_blue", 10, 4, 3, x, y, h, h, opacity, f.direction)
-    } else if silver < 0.999 {
-        // Cell 11: the hands are centred on (369, 234) in the 492 px capture.
-        // Layer the inked fingers over the beam's root.
-        let launch = x - h * 0.036 * f.direction
-        dbBeam(canvas, f, launch + h * 0.25 * f.direction, y - h * 0.024, flight, 1.0 - silver, t)
-        dbFrame(canvas, "db_blue", 11, 4, 3, launch, y, h, h, (1.0 - silver) * opacity, f.direction)
+    if silver < 0.999 {
+        let a = opacity * (1.0 - silver)
+        let launch = x - h * 0.075 * f.direction * (1.0 - nav) * dClamp(turn * 0.33, 0.0, 1.0)
+        dbAura(canvas, 4, launch, y, h, t, build, a)
+        if turn < 0.01 {
+            dbCharge(canvas, f, x + build * 0.048 * h * f.direction, y, h,
+                     0.19 + 0.78 * build + 0.03 * pulse, a, t, false)
+        } else {
+            // In the registered release cel the palms are at (0.88,0.42).
+            // Put the beam behind the outstretched fingers.
+            if flight > 0.001 {
+                dbBeam(canvas, f, launch + h * 0.362 * f.direction, y - h * 0.079, flight, a, t)
+            }
+            dbPose(canvas, f, 4, 6.0 + turn, launch, y, h, 0.0, a, 0.0)
+            if turn < 4.0 {
+                let palmX = launch + h * (0.03 + 0.083 * turn) * f.direction
+                dbGlow(canvas, palmX, y + h * (0.15 - 0.05 * turn), h * 0.21, dbBlue, a)
+                dbGlow(canvas, palmX, y + h * (0.15 - 0.05 * turn), h * 0.12, dbWhite, a)
+            }
+        }
     }
     if silver > 0.001 {
-        dbInstinct(canvas, f, x, y, h, t, silver * opacity, snap)
+        if silver < 0.999 {
+            dbGlow(canvas, x, y - h * 0.13, h * 0.56, dbWhite, 3.6 * silver * (1.0 - silver))
+        }
+        let a = silver * opacity
+        let cy = y + h * 0.017 * dSin(t * 3.3)
+        let gaze = snap ? 4.0 : dClamp((elapsed - 0.54) * 11.0, 0.0, 4.0)
+        dbAura(canvas, 5, x, cy, h, t, 0.42, a)
+        dbPose(canvas, f, 5, gaze, x, cy, h, 0.009 * dSin(t * 4.8), a, 0.0)
+        dbMotes(canvas, 5, x, cy, h, t, a)
     }
-    let echo = silver * (0.52 + 0.12 * dSin(t * 5.0))
-    if hit + echo > 0.001 { dbImpact(c: canvas, f: f, time: t, alpha: hit + echo) }
-    canvas.clipOutKeepouts()
+    if hit > 0.001 { dbImpact(c: canvas, f: f, time: t, alpha: hit) }
     dbOrb(canvas, f, ctx.s, t, heat, hit)
+    dbSky(canvas, f, nav, snap ? 1.35 : dRem(ctx.now, 3600.0))
     canvas.restore()
 }
 
@@ -620,8 +825,8 @@ private func dbBeam(_ c: DashCanvas, _ f: DBLayout, _ x: Double, _ y: Double,
                     _ flight: Double, _ alpha: Double, _ time: Double) {
     let dx = (f.orbX - x) * (0.31 + 0.69 * flight)
     let dy = (f.orbY - y) * (0.31 + 0.69 * flight)
-    let radius = f.radius * (0.33 + 0.65 * flight + 0.015 * dSin(time * 32.0))
-    let heel = 38.0 * f.unit
+    let radius = f.radius * (0.21 + 0.31 * flight + 0.014 * dSin(time * 32.0))
+    let heel = 30.0 * f.unit
     let ice = rgba(156.0, 255.0, 255.0)
     let edge = rgba(0.0, 123.0, 255.0)
     dbGlow(c, x + dx * 0.42, y, radius * 1.31, dbBlue, 0.57 * alpha)
@@ -689,27 +894,5 @@ private func dbImpact(c: DashCanvas, f: DBLayout, time: Double, alpha: Double) {
                        color: withAlpha(i % 3 == 0 ? dbBlue : dbWhite, light), width: mLine(f.m, 1.8))
             if i % 4 == 0 { dbGlint(c, px, py, 6.0 * f.unit, withAlpha(dbWhite, light)) }
         }
-    }
-}
-
-private func dbInstinct(_ c: DashCanvas, _ f: DBLayout, _ x: Double, _ y: Double, _ h: Double,
-                        _ t: Double, _ alpha: Double, _ snap: Bool) {
-    let pose = snap ? 3 : iClamp(roundInt(alpha * 3.0), 0, 3)
-    let breath = 0.5 + 0.5 * dSin(t * 4.3)
-    dbGlow(c, x, y, h * 0.59, dbPurple, alpha * 0.71)
-    dbGlow(c, x, y, h * 0.47, dbSilver, alpha * (0.64 + 0.16 * breath))
-    dbFrame(c, "db_silver", pose, 2, 2, x, y, h * 0.682, h, alpha, f.direction)
-    // Stay on the silhouette, from the fists up along the shoulders to the silver hair.
-    for i in 0..<42 {
-        let v = dRem(t * (0.47 + hashUnit(i, 7) * 0.41) + hashUnit(i, 11), 1.0)
-        let sign = i % 2 == 0 ? 1.0 : -1.0
-        let d = 0.22 + 0.13 * hashUnit(i, 6) - 0.118 * v * v
-        let px = x + h * sign * (d + 0.018 * dSin(v * 14.0 + toDouble(i)))
-        let py = y + h * (0.42 - v * 0.90)
-        let a = alpha * dSin(v * DASH_PI)
-        let r = h * (0.003 + hashUnit(i, 9) * 0.004)
-        dbGlow(c, px, py, r * 7.0, i % 3 == 0 ? dbPurple : dbBlue, a * 0.76)
-        c.fillCircle(cx: px, cy: py, radius: r, color: withAlpha(dbWhite, a))
-        if i % 4 == 0 { dbGlint(c, px, py, r * 3.9, withAlpha(dbWhite, a)) }
     }
 }

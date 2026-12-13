@@ -5,16 +5,21 @@ __pycache__/
 /dist/
 /concepts/out/
 
-# Only the source sheets and alpha clips used by build_dragonball_assets.py.
+# PNG plates read by scripts/build_dragonball_assets.py
 /concepts/animation/*
 !/concepts/animation/art/
-!/concepts/animation/clips/
 /concepts/animation/art/*
 !/concepts/animation/art/nimbus.png
-!/concepts/animation/art/silver-fists.png
-/concepts/animation/clips/*
-!/concepts/animation/clips/02-rise-flow-alpha.webm
-!/concepts/animation/clips/04-blue-flow-alpha.webm
+!/concepts/animation/art/silver-descent.png
+!/concepts/animation/art/drive.png
+!/concepts/animation/art/rise-flow/
+/concepts/animation/art/rise-flow/*
+!/concepts/animation/art/rise-flow/sink.png
+!/concepts/animation/art/rise-flow/lift.png
+!/concepts/animation/art/blue-flow/
+/concepts/animation/art/blue-flow/*
+!/concepts/animation/art/blue-flow/charge.png
+!/concepts/animation/art/blue-flow/hold.png
 
 # Local concept notes and unused studies
 /concepts/assets/ki-action-prompts.md
