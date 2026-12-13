@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rebuild V2 from the original PNG plates. Requires Pillow, numpy and scipy.
+"""Rebuild theme assets from the original PNG plates. Requires Pillow, numpy and scipy.
 
 Run python3 scripts/build_dragonball_assets.py. Only the images referenced by
 the manifest are shipped. Diagnostic composites go to dist/dragon_ball.
