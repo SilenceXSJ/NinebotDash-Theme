@@ -9,6 +9,9 @@ __pycache__/
 /concepts/animation/*
 !/concepts/animation/art/
 /concepts/animation/art/*
+!/concepts/animation/art/blue-front.png
+!/concepts/animation/art/nimbus-front.png
+!/concepts/animation/art/silver-front.png
 !/concepts/animation/art/nimbus.png
 !/concepts/animation/art/silver-descent.png
 !/concepts/animation/art/drive.png

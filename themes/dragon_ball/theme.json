@@ -4,8 +4,8 @@
   "version": "1.0.1",
   "name": "七龙珠 · 晨曦觉醒",
   "shortTag": "自在极意",
-  "subtitle": "踏云穿过晨曦，向四星龙珠发出龟派气功",
-  "description": "神龙盘旋于晨光云海，速度和出力驱动悟空的五种形态。七颗龙珠显示车辆电量，龙脉随功率或纵向加速度流动。支持导航和专属氮气动画。",
+  "subtitle": "踏云迎着晨曦，龟派气功破空而来",
+  "description": "悟空乘筋斗云挥手，随骑行切换五种形态。四星龙珠显示车速，七颗龙珠显示电量，顶部提示转向。开启氮气，雷光汇入双掌，龟派气功迎面爆发。烟尘散去，银发悟空在星河下睁开双眼。",
   "author": "SilenceXSJ",
   "authorUrl": "https://github.com/SilenceXSJ",
   "license": "UNLICENSED",
@@ -19,12 +19,11 @@
   "preview": "preview.jpg",
   "assets": [
     "assets/bg_valley.jpg",
-    "assets/db_shenron.webp",
-    "assets/db_light.webp",
     "assets/db_cloud.webp",
     "assets/db_rise.webp",
     "assets/db_blue.webp",
-    "assets/db_silver.webp"
+    "assets/db_silver.webp",
+    "assets/db_aura.webp"
   ],
   "capabilities": {
     "reactive": true,

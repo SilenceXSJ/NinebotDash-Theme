@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Rebuild theme assets from the original PNG plates. Requires Pillow, numpy and scipy.
 
-Run python3 scripts/build_dragonball_assets.py. Only the images referenced by
-the manifest are shipped. Diagnostic composites go to dist/dragon_ball.
+Run uv run --with pillow --with numpy --with scipy python3 scripts/build_dragonball_assets.py.
+Only images referenced by the manifest are shipped.
+Diagnostic composites go to dist/dragon_ball.
 """
 from pathlib import Path
 import json
@@ -75,33 +76,23 @@ def finish(im, mask, lit=False):
 
 def on_black(im, mode, i):
     rgb = np.asarray(im, dtype=float)
-    r, g, b = rgb.transpose(2, 0, 1)
+    r, _, b = rgb.transpose(2, 0, 1)
     y, x = np.indices(r.shape)
     # Start inside the pigment. Even enclosed patches of the original sky
     # are transparent. Mark the dark hair separately from the inked outlines.
     solid = (rgb.max(2) > 23)
     if mode == "cloud":
-        # The dark halo on the tail, fingertips and cheek can resemble
-        # the hair. Limit its matte to the largest dense hair mass.
-        hair = (y < 225) & (x < 340) & (x > 90) & (b - r < 4) & (g - r < 4) & (r < 30)
-        hair = largest(nd.binary_opening(hair, iterations=3))
-        solid |= nd.binary_closing(hair, iterations=3)
-        # Register the three black tufts by the temple. Their interiors
-        # and the backing plate have almost identical RGB values.
-        temple = [
-            [283,134,313,125,289,149,325,153,292,175,311,177,280,197],
-            [261,97,285,81,274,104,294,100,275,126,289,129,269,144],
-            [250,87,283,75,262,101,286,96,261,124,279,121,255,141],
-            [236,74,264,58,250,87,271,78,250,107,264,105,248,124],
-            [245,69,267,56,255,83,269,76,255,104,267,101,252,120],
-            [259,86,282,73,273,100,290,93,272,124,283,121,266,138],
-            [291,130,316,119,299,150,316,142,295,171,309,170,287,186],
-            [301,153,330,142,308,173,330,168,304,201,298,207],
-        ][i]
-        rim = Image.new("1", im.size)
-        ImageDraw.Draw(rim).polygon(temple, 1)
-        solid |= np.array(rim)
-    elif mode == "sink":
+        # The plate is blue-black (R near 0); even the darkest hair is
+        # neutral black. Work on that difference, not a luminance key,
+        # and restrict the low threshold to the connected hair mass.
+        neutral = nd.gaussian_filter(r - 0.45*b, 0.70)
+        hair = (neutral > 0.35) & (y < 161) & (x > 68) & (x < 273)
+        # Stop the key at the left temple. The staff, waving fingers
+        # and narrow gaps under the arm need just the bright pigment.
+        temple = [143, 129, 109, 105, 104, 101, 113, 134][i]
+        hair &= (y < temple) | (x > 120)
+        solid |= largest(nd.binary_closing(hair, iterations=1))
+    if mode == "sink":
         a = i / 7
         outline = np.array([
             [135,26],[158,29],[198,48],[217,69],[216,31],[205,6],[228,23],
@@ -118,16 +109,17 @@ def on_black(im, mode, i):
         solid |= np.array(mask)
     # Keep the continuous figure and its 1px key line. Only suppress pinholes
     # with no significant patch of plate colour inside them.
-    solid = largest(nd.binary_closing(solid, iterations=2))
+    fine = mode != "sink"
+    solid = largest(nd.binary_closing(solid, iterations=1 if fine else 2))
     labels, _ = nd.label(~solid)
-    small = np.bincount(labels.ravel()) < 186
+    small = np.bincount(labels.ravel()) < (18 if fine else 186)
     small[0] = False
     solid |= small[labels]
-    solid = nd.gaussian_filter(solid.astype(float), 0.93) > 0.23
+    solid = nd.gaussian_filter(solid.astype(float), 0.78 if fine else 0.93) > 0.23
     return finish(im, solid)
 
 
-def line_matte(im, points, silver=False):
+def line_matte(im, points):
     """Fit a dense closed outline to the nearest ink stroke along its normal.
 
     Guides are measured on the unscaled plates. Restricting the search to
@@ -143,11 +135,10 @@ def line_matte(im, points, silver=False):
     steps = np.arange(-5, 5.1, 0.5)
     coords = p[:, None] + steps[None, :, None] * normal[:, None]
     rgb = np.asarray(im, dtype=float)
-    value = rgb.mean(2) if silver else rgb[:, :, 0] * 0.7 + rgb[:, :, 1] * 0.3
+    value = rgb[:, :, 0] * 0.7 + rgb[:, :, 1] * 0.3
     samples = nd.map_coordinates(value, coords[::-1], order=1, mode="nearest")
-    # A bright outer rim on silver hair often touches a darker purple halo.
     # Penalize displacements so the path stays on the actual line art.
-    score = samples + (4.6 if silver else 3.5) * steps[:, None] ** 2
+    score = samples + 3.5 * steps[:, None] ** 2
     offsets = nd.gaussian_filter1d(steps[score.argmin(0)], 1.8, mode="wrap")
     fitted = p + normal * (offsets + 0.1)
     mask = Image.new("1", im.size)
@@ -197,40 +188,6 @@ def gold(im, i):
     return line_matte(im, body)
 
 
-def instinct(im, i):
-    # Four descent cels, followed by the higher resolution gaze. The final
-    # study has a different crop. Map the same guides into that camera.
-    head = [
-        [256,198,231,192,246,189,213,180,235,173,214,161,197,127,228,138,211,115,190,101,235,98,238,64,253,89,268,100,285,98,285,69,278,30,307,54,320,87,348,69,388,66,363,96,375,98,350,126,383,122,403,109,385,147,360,165,379,181,358,181,356,199,350,185,337,201,331,200,323,219,310,235],
-        [256,192,232,189,245,186,213,181,234,173,213,162,192,133,228,141,211,116,188,101,209,96,230,98,233,64,244,87,258,101,280,93,282,73,278,28,307,52,317,83,341,66,355,63,385,64,363,88,371,91,350,119,374,117,398,102,378,143,358,157,377,174,354,174,351,189,346,176,335,191,328,187,324,202,310,222],
-        [257,193,231,190,244,186,213,181,235,173,212,162,191,131,228,139,209,115,186,101,205,95,231,97,232,63,244,87,257,100,280,91,282,70,278,26,306,48,316,77,337,62,352,58,385,60,363,85,372,88,349,115,371,111,396,97,379,140,357,156,377,173,355,171,351,186,346,174,335,189,330,186,324,204,312,218],
-    ][min(i, 2)]
-    neck = [255,195,250,216,232,224,215,237,197,236,181,242,166,258,159,276,159,294,152,320,154,331,149,349,147,371]
-    left = [141,390,138,421,139,444,145,472,141,479,145,489,146,510,151,516,156,552,180,566,191,566,205,554,211,539,203,518,190,506,188,485,187,471,184,466,187,443,191,425,189,388,202,374,210,351]
-    right = [353,430,359,454,369,477,373,504,377,508,374,524,376,535,372,544,378,555,400,560,419,545,410,504,412,496,406,481,409,468,403,461,399,419,385,386,386,355,382,345,385,332,381,319]
-    if i == 0:
-        left = [143,366,135,384,129,423,133,461,128,467,133,481,128,500,134,504,135,552,140,572,155,586,158,581,149,568,164,581,175,575,161,558,175,558,173,552,158,545,162,524,184,537,190,534,181,518,171,500,171,478,175,463,172,456,184,421,183,385,202,366,209,348]
-        right = [353,430,361,448,383,474,396,498,400,500,399,517,405,542,414,522,415,541,389,553,395,557,416,550,411,561,396,575,407,577,424,562,425,581,433,574,439,551,431,494,428,474,419,457,413,459,397,404,384,384,385,344,381,319]
-    belt = [218,363,229,373,235,394,218,393,224,398,208,402,223,409,208,424,221,421,218,437,233,428,233,442,224,459,215,498,206,518,211,547,191,573,171,593,184,591,179,600,195,595,174,662,186,657,171,707,280,707,288,685,294,707,391,707,378,638,389,614,378,602,369,534,360,463,351,442,352,428]
-    if i == 0:
-        belt[30:36] = [206,516,198,562,191,573]
-    shoulder = [384,302,382,288,375,271,364,260,350,252,338,250,324,238,312,228]
-    points = np.concatenate([np.reshape(head, (-1, 2))] +
-                            [np.reshape(part, (-1, 2))[::-1] for part in (shoulder, right, belt, left, neck)])
-    if i == 4:
-        # Register the high-resolution portrait against the last cel at
-        # the collar. Keep the same moving waist and legs throughout.
-        last = grid("silver-descent", 2, 2)[3]
-        hi = im.resize((545, 613), LANCZOS)
-        blend = np.array(last, float)
-        weight = smooth((276 - np.arange(262)) / 30)[:, None, None]
-        blend[:262] += (np.array(hi)[11:273, :543] - blend[:262]) * weight
-        im = Image.fromarray(blend.astype("uint8"))
-        points[:len(head)//2, 1] += np.rint(np.interp(points[:len(head)//2, 1],
-                                                     [26, 92, 196, 220], [-4, -2, 3, 9])).astype(int)
-    return line_matte(im, points, True)
-
-
 def valley(plate):
     """Reconstruct sky from unobstructed blue samples and the left cloud bank."""
     rgb = np.array(plate, dtype=float)
@@ -255,92 +212,7 @@ def valley(plate):
     ImageOps.fit(background, (1024, 580), LANCZOS).save(ASSETS / "bg_valley.jpg", quality=94, subsampling=0, optimize=True)
 
 
-def shenron(plate):
-    """Recompose the original crest, whiskers and coils in a low sky band."""
-    # The green and ochre linework is distinct from the cobalt sky. Reject
-    # clouds above the whisker and the isolated rocks by geometry and area.
-    head = np.array(plate.crop((1210, 0, 1642, 235)), dtype=float)
-    y, x = np.indices(head.shape[:2])
-    r, g, b = head.transpose(2, 0, 1)
-    lower = np.interp(x, [0, 85, 110, 156, 185, 207, 225, 259, 280, 338, 352, 432],
-                      [92, 91, 149, 115, 93, 78, 53, 0, 0, 0, 27, 0])
-    color = ((b - g < 33) | (r > b - 36)) & (y >= lower)
-    color &= y < np.interp(x, [0, 125, 173, 240, 325, 370, 432], [191, 201, 233, 218, 216, 209, 168])
-    mask = largest(nd.binary_closing(np.pad(color, 2, mode="edge"), iterations=2))[2:-2,2:-2]
-    # Remove remnant sky inside the beard, without erasing the ink.
-    mask &= ~((b - g > 68) & (r < 60))
-    a = nd.gaussian_filter(mask.astype(float), 0.6)
-    a *= smooth((432 - x) / np.where(y > 130, 22, 81))
-    a *= np.where((y < 86) & (x < 243), smooth((x - 239 + y * 0.72) / 23), 1.0)
-    a *= smooth((y + 1) / np.where(x > 360, 18, 5))
-    # Only the two antlers cross the crop at the top of the plate.
-    a *= np.where((x < 300) & (y < 85), smooth((x - 263 + 0.73*y)/4), 1.0)
-    a *= np.where(y < 132, smooth((132 - y - (x-305)*0.74) / 23), 1)
-    # Recurve the trailing whisker upward before the speed dial.
-    sx = x + np.maximum(x - 270, 0) * 1.65 * smooth((y - 135) / 27)
-    sy = y + np.maximum(x-270, 0) * 0.28 * smooth((y - 138)/25)
-    coords = [sy, sx]
-    a = nd.map_coordinates(a, coords, order=1)
-    head = np.stack([nd.map_coordinates(ch, coords, order=1) for ch in (r, g, b)], 2)
-    head = Image.fromarray(np.dstack([head, a * 255]).astype("uint8"))
-    result = Image.new("RGBA", (900, 258))
-    # Complete the two antler tips that run off the top of the source.
-    pen = ImageDraw.Draw(result)
-    for x0 in [268, 334]:
-        pen.polygon([(x0-10,28),(x0+12,1),(x0+6,23)], fill="#63351f")
-        pen.line([(x0-8,27),(x0+10,3)], fill="#ffd17b", width=3)
-    # Sample the first continuous arch along its spine. The top of the
-    # source sheet cuts the back off elsewhere. Route that arch into a
-    # tapering S through the thin strip above the four-star sphere.
-    y, x = np.indices((258, 900))
-    s = np.maximum(x - 316, 0)
-    u = s / 584
-    taper = 1 - 0.48 * u
-    thick = (23 + 20 * np.exp(-s/75)) * taper
-    mid = 27 + 96 * np.exp(-s/45) - 7 * np.cos(s / 36) + 61 * smooth((s - 400) / 120)
-    v = (y - mid) / thick
-    sx = 655 + np.abs(np.remainder(s * 0.88, 296) - 148)
-    sy = 10 + 0.00182 * (sx - 729)**2 + (v + 1) * 26
-    src = np.asarray(plate, dtype=float)
-    body = np.stack([nd.map_coordinates(channel, [sy, sx], order=1, mode="nearest")
-                     for channel in src.transpose(2, 0, 1)], 2)
-    body *= [1.08, 1.24, 1.05]
-    body += np.exp(-((v + 0.90)/0.05)**2)[:, :, None] * [38, 110, 88]
-    body += np.exp(-((v - 0.96)/0.11)**2)[:, :, None] * [95, 85, 16]
-    alpha = smooth((1 - abs(v)) * 15) * smooth((x - 316) / 53) * smooth((880 - x) / 120)
-    result.alpha_composite(Image.fromarray(np.clip(np.dstack([body, alpha * 255]), 0, 255).astype("uint8")))
-    result.alpha_composite(head, (2, 20))
-    # Remove isolated dark fragments from the translucent whisker tips.
-    pixels = np.array(result)
-    a = pixels[:, :, 3]
-    a[:] = (a * smooth((856 - x) / 74)).round().astype("uint8")
-    a[(pixels[:, :, :3].max(2) <= 56) & ~nd.binary_dilation(a >= 170, iterations=3)] = 0
-    a[~nd.binary_dilation(largest(a >= 32), iterations=1)] = 0
-    return Image.fromarray(pixels)
-
-
-def emission():
-    # Three palettes in one additive atlas. The base is a
-    # tapered turbulent sheet, independent of all actor alpha masks.
-    y, x = np.mgrid[0:240, 0:180]
-    v = y / 239.0
-    q = (x - 89.5) / 89.5
-    reach = 0.75 + 0.07 * np.sin(10*v + 1.4) + 0.04 * np.cos(22*v + q*10)
-    z = q + 0.055 * np.sin(10*v + 6*q) + 0.07 * np.cos(19*v + 5*q) * (1-v)
-    streak = 0.45 + 0.24 * np.cos(28*z + 5*v) + 0.19 * np.sin(49*z) + 0.12 * np.cos(94*z - 7*v)
-    fire = smooth((reach + 0.16*streak - abs(z)) / 0.26) * smooth((v + 0.31*streak - 0.3) / 0.31)
-    fire *= smooth((1-v) / 0.28) * smooth(v / 0.11) * smooth((1-abs(q)) / 0.17)
-    power = fire * (0.25 + 0.94*streak) + nd.gaussian_filter(fire, 6) * 0.19
-    power *= smooth(np.minimum(np.minimum(x, 179-x), np.minimum(y, 239-y))/11)
-    tiles = []
-    for low, high in [([255, 91, 0],[255, 239, 91]), ([0, 80, 248],[113, 255, 255]), ([74, 12, 252],[196, 218, 255])]:
-        tint = low + (np.array(high)-low)*smooth((power[:,:,None]-0.37)/0.74)
-        tiles.append(tint * power[:,:,None])
-    im = Image.fromarray(np.clip(np.hstack(tiles), 0, 255).astype("uint8"))
-    im.save(ASSETS / "db_light.webp", lossless=True, method=5)
-
-
-def inspect(cell, label, actor=True):
+def inspect(cell, label):
     rgba = np.asarray(cell)
     alpha = rgba[:, :, 3]
     visible = alpha >= 32
@@ -352,25 +224,29 @@ def inspect(cell, label, actor=True):
     # smoke halo. Solid key lines at the silhouette are intentionally dark.
     ghost = (alpha >= 12) & (rgba[:,:,:3].max(2) <= 56) & ~nd.binary_dilation(alpha >= 170, iterations=3)
     # Intentional bottom fade on the truncated half-body plates.
-    if actor and not label.startswith("cloud"):
+    if not label.startswith("cloud"):
         ghost[-49:] = False
     box = cell.getbbox()
     height = box[3]-box[1]
     print(f"{label:15} height={height} components={n} stray={stray} rim={outer.max()} dark-haze={ghost.sum()}")
     assert n == 1 and not outer.any() and not ghost.any(), label
-    if actor:
-        assert 340 <= height <= 420, label
+    assert 340 <= height <= 398, label
 
 
 def atlas(name, frames, cols, size):
     w, h = size
     sheet = Image.new("RGBA", (cols*w, len(frames)//cols*h))
     for i, frame in enumerate(frames):
-        scale = min((w-8)/frame.width, (h-8)/frame.height)
+        # Reserve the same headroom on every cel. The navigation banner
+        # ends 145 design pixels above the fixed centre, even during Nitro.
+        bottom = 4
+        top = 16 if name == "silver" else 12
+        scale = min((w-8)/frame.width, (h-top-bottom)/frame.height)
         if name == "cloud":
-            # Register at the bottom of the cloud. Keep its diameter fixed
-            # during the hand wave and dive.
-            scale = 0.94
+            # Pin the cloud at a fixed scale and clear the energy arc.
+            scale = 1.09
+            bottom = 22
+        assert round(frame.width*scale) <= w-8 and round(frame.height*scale) <= h-top-bottom
         tile = frame.resize((round(scale*frame.width),round(scale*frame.height)), LANCZOS)
         a = np.array(tile.getchannel("A"), float)
         a[~nd.binary_dilation(a >= 170, iterations=3)] = 0
@@ -380,7 +256,7 @@ def atlas(name, frames, cols, size):
         a[a < 6] = 0
         a[(a >= 32) & ~largest(a >= 32)] = 0
         tile.putalpha(Image.fromarray(np.rint(a).astype("uint8")))
-        sheet.paste(tile, (i % cols*w+(w-tile.width)//2, i//cols*h+h-4-tile.height))
+        sheet.paste(tile, (i % cols*w+(w-tile.width)//2, i//cols*h+h-bottom-tile.height))
     path = ASSETS / f"db_{name}.webp"
     sheet.save(path, lossless=True, method=5)
     if path.stat().st_size > 2*1024**2:
@@ -395,30 +271,160 @@ def atlas(name, frames, cols, size):
     return cells
 
 
-def matte_check(groups, dragon):
+def matte_check(groups):
+    assert [len(group) for group in groups] == [8, 16, 8, 4]
     w, h = 410, 494
-    rows = sum((len(g)+3)//4 for g in groups) + 1
+    rows = sum((len(g)+3)//4 for g in groups)
     page = Image.new("RGB", (8*w, rows*h), "white")
     for side, fill in enumerate(["#62bdf8", "white"]):
         x0 = 4*w*side
         page.paste(fill, (x0, 0, x0+4*w, rows*h))
         y = 0
-        for photos in groups + [[dragon]]:
-            width = 4*w if photos[0] is dragon else w
+        for photos in groups:
             for j, im in enumerate(photos):
-                view = ImageOps.contain(im, (width-10,h-10), LANCZOS)
-                page.paste(view, (x0+j%4*w+(width-view.width)//2, y+j//4*h+(h-view.height)//2),view)
+                view = ImageOps.contain(im, (w-10,h-10), LANCZOS)
+                page.paste(view, (x0+j%4*w+(w-view.width)//2, y+j//4*h+(h-view.height)//2),view)
             y += h*((len(photos)+3)//4)
     OUT.mkdir(parents=True, exist_ok=True)
     page.save(OUT/"matte_check.jpg", quality=96, subsampling=0, optimize=True)
 
 
+# Closed exclusion guides in the reference plate's 680 x 765 cell coordinates.
+# Include detached locks of hair, fingers, the blue palm flare and its rays.
+AURA_CUTS = {
+    1: [
+        (117,764),(141,735),(145,709),(208,639),(212,621),(226,613),(247,560),
+        (260,549),(256,524),(244,512),(243,478),(199,510),(168,526),(132,499),
+        (115,447),(87,434),(86,410),(89,371),(101,362),(101,342),(118,330),
+        (134,350),(134,318),(151,309),(174,382),(195,379),(198,362),(216,334),
+        (263,324),(315,305),(253,286),(284,267),(198,236),(240,198),(275,198),
+        (203,175),(264,183),(213,126),(295,109),(334,146),(316,61),(378,98),
+        (389,132),(385,77),(404,113),(398,161),(428,194),(480,175),(471,192),
+        (501,192),(466,219),(520,231),(458,265),(491,278),(444,294),(458,301),
+        (411,307),(463,324),(486,381),(467,421),(466,459),(497,479),(516,453),
+        (545,462),(564,493),(554,521),(537,541),(478,540),(427,522),(416,531),
+        (418,550),(439,591),(456,605),(537,644),(552,649),(586,687),(600,764),
+    ],
+    2: [
+        (209,764),(221,682),(243,596),(255,571),(257,531),(241,522),(209,558),
+        (192,560),(150,544),(124,504),(96,425),(94,397),(125,373),(164,383),
+        (164,451),(176,470),(188,475),(212,438),(202,400),(235,359),(317,333),
+        (291,280),(283,299),(269,264),(242,282),(251,234),(259,224),(240,195),
+        (237,139),(266,170),(269,138),(308,72),(309,109),(371,61),(359,94),
+        (387,76),(408,41),(437,103),(437,139),(460,111),(449,194),(483,176),
+        (454,239),(467,244),(430,276),(443,281),(402,300),(405,313),(439,321),
+        (516,354),(520,382),(534,401),(524,430),(541,511),(547,551),(541,594),
+        (508,722),(467,735),(478,764),
+    ],
+    6: [
+        (118,764),(124,709),(171,651),(263,607),(274,592),(287,590),(294,571),
+        (243,543),(176,553),(149,527),(121,458),(122,398),(151,346),(152,312),
+        (174,295),(262,280),(251,254),(277,261),(256,232),(247,169),(276,193),
+        (274,158),(310,87),(317,131),(366,71),(362,101),(382,82),(400,39),
+        (436,116),(437,147),(461,113),(464,168),(454,205),(485,184),(463,252),
+        (441,266),(478,257),(439,301),(451,304),(437,311),(471,338),(514,414),
+        (496,486),(475,526),(462,561),(491,627),(503,644),(572,764),
+    ],
+    7: [
+        (196,764),(237,716),(188,708),(163,531),(168,491),(192,386),(192,344),
+        (218,311),(257,307),(304,279),(312,261),(275,257),(285,248),(254,241),
+        (283,229),(251,212),(229,166),(279,184),(224,136),(263,128),(287,128),
+        (296,82),(329,129),(345,121),(331,68),(352,92),(345,36),(392,69),
+        (398,96),(435,73),(487,79),(451,112),(469,119),(439,149),(469,143),
+        (500,122),(477,192),(445,213),(475,234),(441,239),(434,258),(425,247),
+        (409,254),(390,300),(417,321),(446,323),(473,362),(475,410),(485,489),
+        (501,524),(521,684),(491,707),(461,688),(478,764),
+    ],
+}
+
+
+def wave_light(cell, index):
+    """Extend the clean, painted rim through the hidden area, never the body."""
+    mask = Image.new("1", cell.size)
+    ImageDraw.Draw(mask).polygon(AURA_CUTS[index], 1)
+    # The long arm and side locks in the source are not in the riding poses.
+    # Diffuse their contours as well as the near-black ink and antialiasing.
+    distance = nd.distance_transform_edt(~np.asarray(mask))
+    protected = distance <= 8
+    depth, nearest = nd.distance_transform_edt(protected, return_indices=True)
+    light = np.maximum(np.asarray(cell, float) - [7, 11, 18], 0)
+    light *= smooth((light.max(2) - 3) / 9)[:, :, None]
+    rim = light[tuple(nearest)]
+    soft = nd.gaussian_filter(rim, (13, 13, 0))
+    broad = nd.gaussian_filter(rim, (39, 39, 0))
+    inside = soft + (broad - soft) * smooth(depth / 83)[:, :, None]
+    inside *= (1 - 0.30 * smooth(depth / 124))[:, :, None]
+    # Mix from the outside in. No original sample within the exclusion zone
+    # is used, even for the feathered transition.
+    light = inside + (light - inside) * smooth((distance - 8) / 13)[:, :, None]
+    tile = Image.fromarray(np.rint(light).astype("uint8")).resize((240, 320), LANCZOS)
+    y, x = np.indices((320, 240))
+    falloff = smooth(np.minimum.reduce([x, 239-x, y, 319-y]) / 18)
+    falloff *= smooth((319-y) / 42)
+    if index == 6:
+        # The flame runs off the upper crop. Feather separate tongues.
+        falloff *= smooth((y - 9 - 8*np.sin(x*0.28) - 5*np.cos(x*0.51))/21)
+    rgb = np.rint(np.asarray(tile) * falloff[:, :, None])
+    # Store straight alpha for the warm fire. With sky-blue already in
+    # the framebuffer, pure addition alone turns amber highlights white.
+    # Premultiplication in the renderer recovers the original emission.
+    a = rgb.max(2)
+    if index == 2:
+        rgb = rgb * 255 / np.maximum(a[:, :, None], 1)
+    else:
+        a = (a > 0) * 255
+    return Image.fromarray(np.dstack([np.rint(rgb), a]).astype("uint8"))
+
+
+def aura(groups):
+    source = Image.open(ROOT/"concepts/assets/goku-stages-original.png").convert("RGB")
+    assert source.size == (2720, 1530)
+    sheet = Image.new("RGBA", (960, 320))
+    for col, index in enumerate((1, 2, 6, 7)):
+        x, y = index % 4 * 680, index // 4 * 765
+        tile = wave_light(source.crop((x, y, x+680, y+765)), index)
+        sheet.paste(tile, (col*240, 0))
+    path = ASSETS/"db_aura.webp"
+    sheet.save(path, lossless=True, method=5, exact=True)
+    decoded = Image.open(path).convert("RGBA")
+    assert np.array_equal(sheet, decoded)
+    # Three inspection rows: raw RGB, additive over cobalt, and behind the
+    # actual riding cels. Keep the diagnostic sheet out of the theme bundle.
+    actors = [groups[1][0], groups[1][13], groups[2][1], groups[3][3]]
+    check = Image.new("RGB", (4*352, 3*360))
+    for i, actor in enumerate(actors):
+        tile = decoded.crop((240*i, 0, 240*(i+1), 320))
+        pixels = np.asarray(tile)
+        rim = max(pixels[[0, -1]].max(), pixels[:, [0, -1]].max())
+        tile = Image.alpha_composite(Image.new("RGBA", tile.size, "black"), tile).convert("RGB")
+        pixels = np.asarray(tile)
+        assert rim == 0 and pixels.max() > 64
+        print(f"aura[{i}]         rim={rim} peak={pixels.max()} lossless")
+        width = round(298 * actor.width / actor.height)
+        w, h = round(width*1.15), 334
+        sample = tile.resize((w, h), LANCZOS)
+        sky = Image.fromarray(np.minimum(np.asarray(sample, float) + [8, 48, 101], 255).astype("uint8"))
+        x = i*352
+        check.paste(sample, (x+(352-w)//2, 13))
+        for row in (1, 2):
+            check.paste((8, 48, 101), (x, row*360, x+352, row*360+360))
+            check.paste(sky, (x+(352-w)//2, row*360+13))
+        cel = actor.resize((width, 298), LANCZOS)
+        check.paste(cel, (x+(352-width)//2, 720+31), cel)
+    check.save(OUT/"aura_check.jpg", quality=97, subsampling=0, optimize=True)
+
+
 def audit():
     decoded = 0
     manifest = json.loads((THEME/"theme.json").read_text())
+    files = {str(path.relative_to(THEME)) for path in THEME.rglob("*") if path.is_file()}
+    expected = {"theme.json", manifest["entryFile"], manifest["preview"], *manifest["assets"]}
+    assert len(expected) == 9 and files == expected, files ^ expected
     for name in manifest["assets"] + [manifest["preview"]]:
         path = THEME/name
         im = Image.open(path)
+        if name == manifest["preview"]:
+            assert im.size == (848, 480)
         amount = im.width*im.height*4
         decoded += amount
         print(f"{name:24} {im.size} {path.stat().st_size:,} bytes, RGBA {amount:,}")
@@ -431,21 +437,15 @@ def main():
     ASSETS.mkdir(parents=True, exist_ok=True)
     plate = Image.open(ROOT/"concepts/assets/shenron-valley-dawn.png").convert("RGB")
     valley(plate)
-    shenron(plate).save(ASSETS/"db_shenron.webp", lossless=True, method=5)
-    dragon = Image.open(ASSETS/"db_shenron.webp").convert("RGBA")
-    inspect(dragon, "shenron", False)
-    emission()
-    cloud = [on_black(im,"cloud",i) for i,im in enumerate(grid("nimbus",4,2))]
+    cloud = [on_black(im,"cloud",i) for i,im in enumerate(grid("nimbus-front",4,2))]
     black = [on_black(im,"sink",i) for i,im in enumerate(grid("rise-flow/sink",4,2))]
     yellow = [gold(im,i) for i,im in enumerate(grid("rise-flow/lift",4,2))]
-    hold = grid("blue-flow/hold",3,2)
-    poses = grid("blue-flow/charge",3,2) + grid("drive",3,2)[2:] + [hold[5],hold[0]]
-    blue = [on_black(im,"blue",i) for i,im in enumerate(poses)]
-    silver = [instinct(im,i) for i,im in enumerate(grid("silver-descent",2,2) +
-                                                   grid("../../assets/goku-stages-original",4,2)[7:])]
+    blue = [on_black(im,"blue",i) for i,im in enumerate(grid("blue-front",4,2))]
+    silver = [on_black(im,"silver",i) for i,im in enumerate(grid("silver-front",2,2))]
     groups = [atlas("cloud",cloud,4,(296,406)), atlas("rise",black+yellow,4,(296,374)),
-              atlas("blue",blue,4,(352,366)), atlas("silver",silver,5,(204,406))]
-    matte_check(groups,dragon)
+              atlas("blue",blue,4,(352,366)), atlas("silver",silver,4,(296,406))]
+    matte_check(groups)
+    aura(groups)
     audit()
 
 
