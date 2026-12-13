@@ -1,0 +1,389 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>龙珠 · 四星珠</title>
+<link rel="preload" as="image" href="assets/goku-stages-original.png">
+<link rel="preload" as="image" href="assets/ki-breakdown.png">
+<link rel="preload" as="image" href="assets/ki-gold-charge.png">
+<link rel="preload" as="image" href="assets/ki-gold-shift.png">
+<link rel="preload" as="image" href="assets/ki-blue-rig.png">
+<link rel="preload" as="image" href="assets/ki-action.png">
+<link rel="preload" as="image" href="assets/shenron-valley.png">
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: #080d16;
+    color: #f5f8ff;
+    font: 600 15px "Avenir Next", "PingFang SC", sans-serif;
+    font-variant-numeric: tabular-nums;
+  }
+  main { width: min(1024px, 96vw, max(720px, (100svh - 182px) * 1.7067)); margin: 2vh auto; }
+  .screen {
+    position: relative; aspect-ratio: 1024 / 600; overflow: hidden; isolation: isolate;
+    background: radial-gradient(ellipse 29% 77% at 20% 52%, #060912 25%, #060912e6 46%, transparent),
+      url(assets/shenron-valley.png) left top / 108% auto;
+  }
+  .screen::before {
+    content: ""; position: absolute; inset: 0;
+    background: radial-gradient(ellipse at 74% 76%, var(--accent) 10%, transparent 76%);
+    mix-blend-mode: color; opacity: var(--sky);
+  }
+  .aura {
+    position: absolute; inset: 0;
+    background: radial-gradient(ellipse 37% 66% at 20% 57%, transparent 38%, var(--accent) 58%, transparent 88%),
+      radial-gradient(ellipse 46% 30% at 55% 70%, var(--accent), transparent);
+    mix-blend-mode: screen;
+  }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .actor { mix-blend-mode: lighten; }
+  .controls { display: grid; grid-template-columns: 1fr 1fr auto auto; gap: 10px 32px; padding: 16px 0; }
+  label { display: flex; align-items: center; gap: 14px; }
+  input { flex: 1; width: 0; min-width: 44px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+  output { min-width: 78px; text-align: right; font-size: 17px; }
+  nav { display: flex; grid-column: 1 / -1; gap: 4px; }
+  button {
+    flex: 1; border: 0; border-bottom: 3px solid #34373d; padding: 10px 0;
+    background: none; color: #bbc0c9; font: inherit; cursor: pointer;
+  }
+  button:hover { background: #212226; color: white; }
+  button[aria-pressed="true"] { color: var(--accent); border-color: currentColor; }
+  .playback { border: 1px solid #3c4350; padding: 9px 16px; border-radius: 6px; color: white; }
+  .playback::before { content: "▶"; color: var(--accent); margin-right: 8px; }
+  .playback.playing::before { content: "■"; }
+  #burst { color: #9deaff; border-color: #407580; }
+  @media (max-width: 820px) {
+    main { width: 100%; margin-top: 0; }
+    .controls { padding: 15px; grid-template-columns: 1fr 1fr; gap: 16px; }
+    label { grid-column: 1 / -1; }
+    nav { display: grid; grid-template-columns: repeat(5, 1fr); font-size: 12px; }
+  }
+  main.export { width: 100%; margin: 0; }
+  .sheet { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .export .controls { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <div id="preview"></div>
+  <section class="controls" aria-label="变身模拟">
+    <label>车速<input id="speed" type="range" min="0" max="25" value="0"><output for="speed"></output></label>
+    <label>功率<input id="power" type="range" min="0" max="1200" step="10" value="0"><output for="power"></output></label>
+    <button class="playback" id="ride">演示骑行</button>
+    <button class="playback" id="burst">蓄力发波</button>
+    <nav aria-label="形态示例"></nav>
+  </section>
+</main>
+<script src="ki-cues.js"></script>
+<script src="ki-nimbus.js"></script>
+<script src="ki-guard.js"></script>
+<script src="ki-gold.js"></script>
+<script src="ki-palms.js"></script>
+<script src="ki-blue.js"></script>
+<script src="ki-motion.js"></script>
+<script src="ki-charge.js"></script>
+<script src="ki-orb.js"></script>
+<script>
+// Five selectable forms. The two gold poses share one entrance and exit.
+const forms = [
+  { name: '筋斗云',     color: '#ffca54', from: 0,  sample: [0, 0] },
+  { name: '黑发悟空',   color: '#c0dafc', from: 1,  sample: [4, 110] },
+  { name: '超一→超二',  color: '#ffce21', from: 6,  sample: [12, 650] },
+  { name: '超蓝',       color: '#20dcff', from: 22, sample: [23, 910] },
+  { name: '自在极意功', color: '#b7caff', from: 25, sample: [25, 1200] },
+];
+
+function formIndex(speed, watts) {
+  // Allow a sustained pull to bring blue in slightly earlier at cruising speed.
+  if (speed >= 19 && speed < 22 && watts >= 800) return BLUE;
+  return forms.findLastIndex(form => speed >= form.from);
+}
+
+const ride = [
+  [0, 0, 0], [2.25, 0, 0], [4.5, 4, 160], [5.5, 4, 160], [7.55, 8, 290],
+  [10, 12, 360], [11.6, 12, 950], [13, 17, 680], [14.4, 20, 730],
+  [16, 22, 830], [18, 23, 960], [20.8, 24, 1080], [22.3, 25, 1200],
+  [24.5, 25, 1200], [26, 25, 250], [27.4, 23, 150], [30.2, 20, 80],
+  [33.8, 12, 40], [36.8, 4, 0], [38, 4, 0], [40, 0, 0], [44, 0, 0],
+];
+const burstDemo = [
+  [0, 22, 320], [1.4, 22, 440], [2.5, 23, 840], [3.6, 23, 930],
+  [4.7, 24, 1120], [5.25, 24, 1090], [6.55, 23, 410], [8, 22, 320],
+];
+const duration = ride.at(-1)[0];
+
+function rideAt(time, timeline = ride) {
+  const next = timeline.findIndex(([seconds]) => seconds > time);
+  if (next === -1) return timeline.at(-1).slice(1);
+  const [start, speed, power] = timeline[next - 1];
+  const [end, nextSpeed, nextPower] = timeline[next];
+  const t = ease(start, end, time);
+  return [Math.round(speed + (nextSpeed - speed) * t), Math.round((power + (nextPower - power) * t) / 10) * 10];
+}
+
+const white = '#ffffff';
+const ink = '#050a15';
+
+// 统一字面宽度的斜体车速字模，坐标 88 × 100。
+const digits = [
+  'M17 0H73Q88 0 88 16V81L71 100H15Q0 100 0 84V18Z M32 20L26 27V80H57L62 74V20Z',
+  'M9 21L36 0H65V80H84V100H8V80H36V23L9 41Z',
+  'M0 26V17L17 0H72Q88 0 88 15V39L26 77V80H88V100H0V68L61 31V20H29L23 26Z',
+  'M0 24V16L16 0H73Q88 0 88 16V35L73 49L88 58V83L71 100H14Q0 100 0 84V74H25V80H61V60H27V40H55L61 34V20H26V24Z',
+  'M40 0H68L28 58H53V38H78V58H88V78H78V100H53V78H0V58Z',
+  'M0 0H88V20H26V39H74Q88 39 88 54V83L71 100H14Q0 100 0 84V74H26V80H57L62 74V59H0Z',
+  'M17 0H88V20H33L26 27V39H74Q88 39 88 54V83L71 100H14Q0 100 0 84V17Z M26 59V80H57L62 74V59Z',
+  'M0 0H88V22L42 100H12L60 20H25V33H0Z',
+  'M17 0H73Q88 0 88 16V35L74 49L88 59V83L71 100H14Q0 100 0 84V62L14 50L0 40V17Z M26 20V40H62V20Z M26 60V80H62V60Z',
+  'M17 0H73Q88 0 88 16V83L71 100H0V80H56L62 74V61H14Q0 61 0 46V17Z M32 20L26 26V41H62V20Z',
+].map(path => new Path2D(path));
+
+function drawAura(ctx, color, load, seconds, pulse) {
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  const count = 18 + 54 * load + 18 * pulse;
+  ctx.shadowColor = color;
+  ctx.shadowBlur = 9;
+  for (let i = 0; i < count; i++) {
+    const depth = (i * 0.618) % 1;
+    const age = (i * 0.419 + seconds * (0.14 + 0.33 * depth)) % 1;
+    const side = i % 2 ? -1 : 1;
+    const x = 210 + side * (116 + depth * 92 + 24 * Math.sin(age * 4 + i));
+    const y = 490 - age * 510;
+    const size = 0.55 + depth;
+    ctx.fillStyle = i % 4 === 0 ? white : color;
+    ctx.globalAlpha = Math.sin(Math.PI * age) * (0.32 + load * 0.65) * ease(0, 9, count - i);
+    ctx.beginPath();
+    ctx.ellipse(x, y, size, size * (1.7 + 1.8 * load), side * (0.2 + depth * 0.36), 0, 2 * Math.PI);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function lettering(ctx, text, x, y, size, color = white, alignment = 'center') {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.transform(1, 0, -0.18, 1, 0, 0);
+  ctx.textAlign = alignment;
+  ctx.font = '800 ' + size + 'px "Avenir Next", "Arial Black", sans-serif';
+  ctx.fillStyle = color;
+  ctx.shadowColor = ink;
+  ctx.shadowBlur = 12;
+  ctx.shadowOffsetY = 3;
+  ctx.fillText(text, 0, 0);
+  ctx.restore();
+}
+
+const stars = [
+  [[0,0]], [[-5,-5],[5,5]], [[0,-6],[-6,4],[6,4]], [[-5,-5],[5,-5],[-5,5],[5,5]],
+  [[0,-9],[-9,-2],[9,-2],[-5,8],[5,8]], [[-6,-8],[6,-8],[-10,0],[10,0],[-6,8],[6,8]],
+  [[0,0],[0,-11],[9,-5],[9,5],[0,11],[-9,5],[-9,-5]],
+];
+const star = new Path2D('M0 -1 L.24 -.31 .96 -.31 .38 .12 .59 .81 0 .39 -.59 .81 -.38 .12 -.96 -.31 -.24 -.31Z');
+
+function drawBall(ctx, index, lit) {
+  ctx.save();
+  ctx.translate(49 + index * 48, 552);
+  const fill = ctx.createRadialGradient(-7, -8, 0, 0, 0, 21);
+  fill.addColorStop(0, '#fff298');
+  fill.addColorStop(0.72, '#ff8600');
+  fill.addColorStop(1, '#c84600');
+  ctx.fillStyle = lit ? fill : '#454759';
+  ctx.shadowColor = '#ff8e16b3';
+  ctx.shadowBlur = lit ? 22 : 0;
+  ctx.beginPath();
+  ctx.arc(0, 0, 20, 0, 2 * Math.PI);
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = lit ? '#d62902' : '#131826';
+  const size = [7, 5, 5, 4.5, 4.4, 4, 3.8][index];
+  for (const [x, y] of stars[index]) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(size, size);
+    ctx.fill(star);
+    ctx.restore();
+  }
+  ctx.fillStyle = lit ? white : '#80859a';
+  ctx.beginPath();
+  ctx.ellipse(-10, -12, 5, 2, -0.74, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawFooter(ctx, battery) {
+  const shadow = ctx.createLinearGradient(0, 416, 0, 600);
+  shadow.addColorStop(0, '#04061300');
+  shadow.addColorStop(0.63, '#040916e6');
+  shadow.addColorStop(1, '#02050b');
+  ctx.fillStyle = shadow;
+  ctx.fillRect(0, 416, 1024, 184);
+  stars.forEach((_, i) => drawBall(ctx, i, i < Math.ceil(battery * 7 / 100)));
+  lettering(ctx, battery + '%', 426, 568, 44, '#ffca58');
+  lettering(ctx, '续航', 588, 567, 21, '#c2ccde');
+  lettering(ctx, '42', 657, 568, 44);
+  lettering(ctx, 'km', 710, 567, 22, '#c2ccde');
+  lettering(ctx, '17:52', 906, 568, 44);
+}
+
+function createScreen(container) {
+  const screen = document.createElement('div');
+  screen.className = 'screen';
+  screen.setAttribute('role', 'img');
+  screen.innerHTML = '<div class="aura"></div><canvas class="actor" width="1451" height="850"></canvas><canvas class="hud" width="2048" height="1200"></canvas>';
+  container.append(screen);
+  const actor = screen.querySelector('.actor');
+  const hudCanvas = screen.querySelector('.hud');
+  // Replay at native dashboard resolution. Keep supersampling for exports.
+  if (!document.querySelector('main.export')) {
+    actor.width = hudCanvas.width = 1024;
+    actor.height = hudCanvas.height = 600;
+  }
+  const animate = createActor(actor);
+  const particles = actor.getContext('2d');
+  const track = createFormTrack();
+  const aura = screen.querySelector('.aura');
+  const ctx = hudCanvas.getContext('2d');
+  const density = hudCanvas.width / 1024;
+  ctx.scale(density, density);
+  const instrument = createInstrument(ctx);
+  const chargeTrack = createChargeTrack();
+  let firing = false;
+  let lastHud;
+  let lastTime = null;
+  let visualPower = 0;
+  return (speed, watts, seconds = null, demoTarget = null) => {
+    const index = demoTarget ?? formIndex(speed, watts);
+    const pose = seconds === null ? {from: index, to: index, progress: 1} : track(firing ? BLUE : index, seconds);
+    const energy = chargeTrack(pose.to, watts, seconds ?? 0, pose.progress === 1 && index === pose.to);
+    firing = energy.active;
+    const {color, surge} = formStyle(pose);
+    // Only ease the lighting and posture. Instrument values follow the inputs directly.
+    const dt = seconds === null || lastTime === null || seconds < lastTime ? Infinity : seconds - lastTime;
+    lastTime = seconds;
+    visualPower += (watts - visualPower) * (1 - Math.exp(-dt / 0.15));
+    if (Math.abs(watts - visualPower) < 1) visualPower = watts;
+    const palm = animate(pose, seconds ?? 0, visualPower / 1200, energy);
+    instrument(speed, watts, color, palm, energy, seconds ?? 0);
+    drawAura(particles, color, visualPower / 1200, seconds ?? 0, surge);
+    aura.style.opacity = 0.05 + visualPower / 6800 + surge * 0.14 + energy.level * 0.12;
+    screen.style.setProperty('--sky', 0.16 + visualPower / 1900);
+    const hud = [speed, watts, color].join('/');
+    if (hud !== lastHud) {
+      lastHud = hud;
+      screen.style.setProperty('--accent', color);
+      screen.setAttribute('aria-label', forms[index].name + '，' + speed + ' km/h，' + watts + ' W，电量 78%，续航 42 km，17:52');
+    }
+    return pose.progress === 1 && !firing ? pose.to : -1;
+  };
+}
+
+function startDemo(preview) {
+  const draw = createScreen(preview);
+  const speedInput = document.querySelector('#speed');
+  const powerInput = document.querySelector('#power');
+  const nav = document.querySelector('nav');
+  const play = document.querySelector('#ride');
+  const burst = document.querySelector('#burst');
+  let rideStart = null;
+  let timeline, initialSpeed, initialPower;
+  let awaitingBlue = false;
+
+  function stop() {
+    rideStart = null;
+    play.textContent = '演示骑行';
+    play.classList.remove('playing');
+    burst.textContent = '蓄力发波';
+    burst.classList.remove('playing');
+  }
+
+  function replay(button, frames) {
+    const playing = rideStart !== null && timeline === frames;
+    stop();
+    if (playing) return;
+    button.textContent = '停止演示';
+    button.classList.add('playing');
+    timeline = frames;
+    awaitingBlue = frames === burstDemo;
+    initialSpeed = speedInput.valueAsNumber;
+    initialPower = powerInput.valueAsNumber;
+    rideStart = performance.now();
+  }
+  play.onclick = () => replay(play, ride);
+  burst.onclick = () => replay(burst, burstDemo);
+
+  const buttons = forms.map(form => {
+    const button = document.createElement('button');
+    button.textContent = form.name;
+    button.onclick = () => {
+      stop();
+      [speedInput.value, powerInput.value] = form.sample;
+      updateReadings();
+    };
+    nav.append(button);
+    return button;
+  });
+
+  function updateReadings() {
+    const index = formIndex(speedInput.valueAsNumber, powerInput.valueAsNumber);
+    document.body.style.setProperty('--accent', forms[index].color);
+    speedInput.nextElementSibling.value = speedInput.value + ' km/h';
+    powerInput.nextElementSibling.value = powerInput.value + ' W';
+    buttons.forEach((button, i) => button.setAttribute('aria-pressed', i === index));
+  }
+
+  speedInput.oninput = powerInput.oninput = () => {
+    stop();
+    updateReadings();
+  };
+  const start = performance.now();
+  let settled = -1;
+  function advance(now) {
+    let demoTarget = null;
+    if (rideStart !== null) {
+      let time = Math.max(0, (now - rideStart) / 1000);
+      // A replay can start halfway through any other move. Wait for the hands
+      // to reach the charging stance before spending the high-power interval.
+      if (awaitingBlue && time > 1.4) {
+        if (settled === BLUE) awaitingBlue = false;
+        else {
+          rideStart = now - 1400;
+          time = 1.4;
+        }
+      }
+      const coast = 1 - ease(0, 0.64, time);
+      const [v, p] = rideAt(time, timeline);
+      if (coast) demoTarget = formIndex(v, p);
+      speedInput.value = Math.round(v + coast * (initialSpeed - v));
+      powerInput.value = Math.round((p + coast * (initialPower - p)) / 10) * 10;
+      updateReadings();
+      if (time >= timeline.at(-1)[0]) stop();
+    }
+    settled = draw(speedInput.valueAsNumber, powerInput.valueAsNumber, Math.max(0, (now - start) / 1000), demoTarget);
+    requestAnimationFrame(advance);
+  }
+  updateReadings();
+  replay(play, ride);
+  requestAnimationFrame(advance);
+}
+
+artworkReady.then(() => {
+  const preview = document.querySelector('#preview');
+  const view = new URLSearchParams(location.search).get('view');
+  if (view === 'sheet' || view === 'compare') {
+    const examples = view === 'sheet' ? forms.map(form => form.sample) : [[0, 0], [12, 360], [12, 960], [25, 1200]];
+    document.querySelector('main').className = 'export';
+    preview.className = 'sheet';
+    examples.forEach(([speed, power]) => createScreen(preview)(speed, power));
+  } else if (view === 'hero') {
+    document.querySelector('main').className = 'export';
+    createScreen(preview)(23, 920);
+  } else {
+    startDemo(preview);
+  }
+});
+</script>
+</body>
+</html>

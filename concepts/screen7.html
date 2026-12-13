@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>九号 7 寸仪表 · 龙珠变身主题</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #05070c; color: #fff; font-family: "PingFang SC", "Avenir Next", sans-serif; }
+
+  /* 7" TFT 1024x600 */
+  .screen { position: relative; width: 1024px; height: 600px; overflow: hidden; isolation: isolate;
+    background: #0a0d14; transition: background .5s; flex: none; }
+  .abs { position: absolute; }
+  .lines { position: absolute; inset: 0; transition: opacity .5s; }
+  .bezel { position: absolute; border-radius: 50%;
+    background: radial-gradient(circle, transparent 94%, #2b3140 94.5%, #151924 97%, #000 100%); }
+  .face { position: absolute; border-radius: 50%; overflow: hidden; background: rgba(6,8,13,.55); }
+  .aura { position: absolute; left: 50%; top: 14%; width: 66%; height: 74%; transform: translateX(-50%);
+    border-radius: 50%; filter: blur(44px); animation: pulse 1.2s ease-in-out infinite alternate; transition: background .5s; }
+  @keyframes pulse { from { transform: translateX(-50%) scale(.94) } to { transform: translateX(-50%) scale(1.07) } }
+  .char { position: absolute; background-image: url(assets/goku_stages.jpeg); background-size: 400% 200%;
+    background-repeat: no-repeat; mix-blend-mode: lighten; opacity: 0; transition: opacity .35s, transform .35s; transform: scale(.96); }
+  .char.on { opacity: 1; transform: scale(1); }
+  .flash { position: absolute; inset: 0; pointer-events: none; opacity: 0;
+    background: radial-gradient(circle at 50% 50%, #fff 0, rgba(255,255,255,.85) 30%, transparent 75%); }
+  .flash.go { animation: flash .6s ease-out; }
+  @keyframes flash { 0% { opacity: 1 } 100% { opacity: 0 } }
+
+  .num { font-family: "Avenir Next Condensed", Impact, sans-serif; font-weight: 800; font-style: italic;
+    line-height: 1; letter-spacing: -3px; -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .ribbon { position: absolute; left: 512px; transform: translateX(-50%) skewX(-12deg); padding: 3px 22px;
+    font-weight: 900; font-size: 19px; letter-spacing: 4px; white-space: nowrap; border-radius: 4px; }
+  .lbl { font-size: 12px; letter-spacing: 1px; opacity: .6; }
+  .card { position: absolute; border-radius: 14px; background: rgba(255,255,255,.045); border: 1px solid rgba(255,255,255,.08); }
+
+  .hud { position: absolute; height: 56px; padding: 7px 14px 6px 62px;
+    background: linear-gradient(90deg, rgba(57,255,122,.26), rgba(57,255,122,.05));
+    border: 1px solid rgba(57,255,122,.5); color: #6dff9a; clip-path: polygon(0 0, 100% 0, 92% 100%, 0 100%);
+    font-family: "SF Mono", Menlo, monospace; text-shadow: 0 0 8px rgba(57,255,122,.8); }
+  .hud .lens { position: absolute; left: 9px; top: 8px; width: 42px; height: 38px; border-radius: 6px 20px 20px 6px;
+    background: radial-gradient(circle at 40% 40%, rgba(160,255,190,.7), rgba(40,200,90,.35) 60%, rgba(0,80,30,.4));
+    box-shadow: 0 0 12px rgba(57,255,122,.7) inset; }
+  .hud .t { font-size: 10px; letter-spacing: 1px; opacity: .85; }
+  .hud .v { font-size: 22px; font-weight: 700; letter-spacing: 2px; }
+
+  .gear div { height: 40px; margin-bottom: 8px; border-radius: 9px; display: flex; align-items: center; padding: 0 14px;
+    font: italic 800 20px "Avenir Next Condensed", Impact; color: rgba(255,255,255,.3); border: 1px solid rgba(255,255,255,.12);
+    transform: skewX(-10deg); transition: all .3s; }
+  .gear div span { font: 600 13px "PingFang SC"; margin-left: 10px; letter-spacing: 2px; }
+
+  .ball { position: relative; border-radius: 50%; flex: none; }
+  .ball svg { position: absolute; }
+  .ball.dim { filter: grayscale(1) brightness(.35); }
+  .radar { position: relative; width: 48px; height: 48px; border-radius: 50%; flex: none;
+    background: radial-gradient(circle, #ffe14d 0 2.5px, transparent 3px) 68% 30% / 100% 100% no-repeat,
+      radial-gradient(circle, #ffe14d 0 2.5px, transparent 3px) 30% 70% / 100% 100% no-repeat,
+      repeating-linear-gradient(0deg, rgba(0,0,0,.35) 0 1px, transparent 1px 8px),
+      repeating-linear-gradient(90deg, rgba(0,0,0,.35) 0 1px, transparent 1px 8px),
+      radial-gradient(circle at 40% 35%, #b9ffb0, #3fcf5a 55%, #167a2c);
+    border: 4px solid #e8e8e8; box-shadow: 0 0 0 2px #555, 0 0 14px rgba(80,255,120,.5); }
+  .radar::before { content:""; position:absolute; left:50%; top:-9px; width:10px; height:7px; margin-left:-5px; background:#ddd; border-radius:3px 3px 0 0; }
+  .turn { position: absolute; top: 12px; width: 46px; height: 38px; }
+
+  /* device mockup */
+  .device { padding: 34px 40px 46px; border-radius: 46px; background: linear-gradient(160deg, #2a2e36, #0c0e12 60%);
+    box-shadow: inset 0 2px 0 rgba(255,255,255,.12), 0 40px 80px rgba(0,0,0,.8); position: relative; }
+  .device .screen { border-radius: 10px; box-shadow: 0 0 0 2px #000; }
+  .device .glare { position: absolute; left: 40px; top: 34px; width: 1024px; height: 600px; border-radius: 10px; pointer-events: none;
+    background: linear-gradient(115deg, rgba(255,255,255,.07) 0%, rgba(255,255,255,0) 35%); }
+  .device .logo { position: absolute; bottom: 14px; left: 0; right: 0; text-align: center; font: 700 13px "Avenir Next"; letter-spacing: 8px; color: #6b717c; }
+
+  .sheet { padding: 30px 34px; width: 1340px; }
+  .sheet h1 { font-size: 30px; font-weight: 900; letter-spacing: 3px; }
+  .sheet h1 b { color: #ffcc1a; }
+  .sheet .sub { opacity: .6; margin: 6px 0 22px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 22px 28px; }
+  .cell .wrap { width: 614.4px; height: 360px; border-radius: 8px; overflow: hidden; }
+  .cell .wrap .screen { transform: scale(.6); transform-origin: 0 0; }
+  .cell .cap { margin-top: 8px; display: flex; gap: 12px; align-items: baseline; }
+  .cell .cap b { font-size: 18px; } .cell .cap i { font-style: normal; opacity: .6; font-size: 13px; }
+
+  .demo { display: flex; gap: 40px; align-items: center; padding: 30px; }
+  .panel { width: 330px; }
+  .panel h2 { font-size: 24px; letter-spacing: 2px; margin-bottom: 12px; }
+  .panel label { display: block; margin: 18px 0 6px; opacity: .8; }
+  .panel input[type=range] { width: 100%; accent-color: #ffcc1a; }
+  .seg { display: flex; gap: 8px; }
+  .seg button { flex: 1; padding: 9px; border-radius: 8px; border: 1px solid #444; background: #151924; color: #ccc; font-size: 14px; cursor: pointer; }
+  .seg button.on { background: #ffcc1a; color: #111; border-color: #ffcc1a; font-weight: 700; }
+  .panel .tip { font-size: 13px; opacity: .55; line-height: 1.7; margin-top: 18px; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+// ---------------- config ----------------
+const W = 1024, H = 600, CX = 512, CY = 322, RF = 236;   // dial center / face radius
+const STAGES = [
+  { name:'筋斗云',         c1:'#ffd75e', c2:'#ff9a1f', cell:[0,0], h:400, top:128 },
+  { name:'孙悟空',         c1:'#e6edf7', c2:'#ff8a1f', cell:[1,0], h:470, top:58 },
+  { name:'超级赛亚人',     c1:'#ffcc1a', c2:'#ff8a00', cell:[2,0], h:480, top:42 },
+  { name:'超级赛亚人 2',   c1:'#ffd83a', c2:'#7fd4ff', cell:[3,0], h:480, top:42 },
+  { name:'超级赛亚人 3',   c1:'#ff9a1a', c2:'#ffdd55', cell:[0,1], h:480, top:42 },
+  { name:'超级赛亚人之神', c1:'#ff2e4d', c2:'#ff8a3a', cell:[1,1], h:480, top:44 },
+  { name:'超级赛亚人之蓝', c1:'#19d3ff', c2:'#9af0ff', cell:[2,1], h:480, top:44 },
+  { name:'自在极意功',     c1:'#dfe6ff', c2:'#a37bff', cell:[3,1], h:480, top:44 },
+];
+const DRIVERS = { speed: { T:[0,1,6,11,15,19,22,25,25.01] }, power: { T:[0,1,150,300,450,600,800,1000,1200] } };
+const GEARS = { ECO:'收气', D:'战斗', S:'爆气' };
+
+function position(v, T) { if (v <= 0) return 0;
+  for (let i = 1; i < 8; i++) if (v < T[i+1]) return i + Math.max(0, (v - T[i]) / (T[i+1] - T[i]));
+  return 8; }
+const hexA = (h, a) => { const n = parseInt(h.slice(1),16); return `rgba(${n>>16},${(n>>8)&255},${n&255},${a})`; };
+const polar = (cx, cy, r, a) => { const t = a*Math.PI/180; return [cx + r*Math.cos(t), cy + r*Math.sin(t)]; };
+const arcPath = (cx, cy, r, a0, a1) => { const [x0,y0] = polar(cx,cy,r,a0), [x1,y1] = polar(cx,cy,r,a1);
+  return `M${x0.toFixed(2)} ${y0.toFixed(2)} A${r} ${r} 0 ${a1-a0>180?1:0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`; };
+
+const STAR = "50,0 61,35 98,35 68,57 79,91 50,70 21,91 32,57 2,35 39,35";
+const STAR_POS = { 1:[[50,52]], 2:[[38,42],[62,62]], 3:[[50,34],[34,62],[66,62]], 4:[[36,36],[64,36],[36,64],[64,64]],
+  5:[[50,28],[28,46],[72,46],[37,70],[63,70]], 6:[[33,32],[67,32],[26,54],[74,54],[40,74],[60,74]],
+  7:[[50,50],[50,25],[72,37],[72,63],[50,75],[28,63],[28,37]] };
+function ball(n, size) {
+  const s = n===1?34 : n<=3?24 : n<=5?20 : 17;
+  const stars = STAR_POS[n].map(([x,y]) => `<svg viewBox="0 0 100 100" style="left:${x-s/2}%;top:${y-s/2}%;width:${s}%;height:${s}%"><polygon points="${STAR}" fill="#e3150f"/></svg>`).join('');
+  return `<div class="ball" data-n="${n}" style="width:${size}px;height:${size}px;
+    background:radial-gradient(circle at 34% 28%, #fffbe0 0 6%, #ffd36a 14%, #ff9d14 45%, #e06a00 78%, #9c3d00 100%);
+    box-shadow:0 0 10px rgba(255,160,30,.8)">${stars}</div>`;
+}
+const turnSVG = (dir) => `<svg class="turn" data-dir="${dir}" viewBox="0 0 46 38" style="${dir==='L'?'left:16px':'right:16px'}">
+  <polygon points="${dir==='L'?'46,4 46,34 4,19':'0,4 0,34 42,19'}"/></svg>`;
+
+// ---------------- build screen ----------------
+function buildScreen(id) {
+  const chars = STAGES.map((s,i) => {
+    const w = s.h*680/765, left = CX - w/2, cx = w/2, cy = CY - s.top;
+    // mask = dial circle  ∪  soft blob above the dial (lets the hair break out of the frame)
+    const m = `radial-gradient(circle ${RF}px at ${cx}px ${cy}px, #000 99.4%, transparent 100%),
+               radial-gradient(ellipse 160px 122px at ${cx}px ${165 - s.top}px, #000 50%, transparent 100%)`;
+    return `<div class="char" data-i="${i}" style="left:${left}px;top:${s.top}px;width:${w}px;height:${s.h}px;
+      background-position:${s.cell[0]*100/3}% ${s.cell[1]*100}%;-webkit-mask-image:${m};mask-image:${m}"></div>`; }).join('');
+  return `<div class="screen" id="${id}">
+    <div class="lines"></div>
+    <div class="bezel" style="left:${CX-RF-14}px;top:${CY-RF-14}px;width:${2*RF+28}px;height:${2*RF+28}px"></div>
+    <div class="face" style="left:${CX-RF}px;top:${CY-RF}px;width:${2*RF}px;height:${2*RF}px"><div class="aura"></div></div>
+    <svg class="abs ring" width="${W}" height="${H}" style="left:0;top:0;overflow:visible"></svg>
+    ${chars}
+    <div class="abs" style="left:${CX-200}px;top:${CY+0}px;width:400px;height:220px;border-radius:50%;
+      background:radial-gradient(ellipse at 50% 50%, rgba(6,8,13,.9), rgba(6,8,13,.6) 50%, transparent 72%)"></div>
+    <div class="abs" style="left:${CX-RF}px;top:${CY-RF}px;width:${2*RF}px;height:${2*RF}px;border-radius:50%;
+      background:linear-gradient(180deg, transparent 72%, rgba(6,8,13,.75) 84%, rgba(6,8,13,.95) 100%)"></div>
+
+    <!-- speed -->
+    <div class="abs" style="left:${CX-150}px;width:300px;top:${CY+36}px;text-align:center">
+      <div class="num speed" style="font-size:108px">0</div>
+      <div style="font:italic 700 15px 'Avenir Next';letter-spacing:3px;opacity:.85;margin-top:-2px">km/h
+        <span class="kw" style="color:#6dff9a;font-style:normal;margin-left:8px"></span></div>
+    </div>
+    <div class="ribbon" style="top:${CY+168}px"></div>
+
+    <!-- top bar -->
+    ${turnSVG('L')}${turnSVG('R')}
+    <div class="abs time" style="left:74px;top:14px;font:600 26px 'Avenir Next';letter-spacing:2px">17:52</div>
+    <div class="abs" style="right:76px;top:20px;font-size:13px;opacity:.85;letter-spacing:1px;display:flex;gap:14px;align-items:center">
+      <span>ᛒ 蓝牙</span><span>☀ 太阳拳</span>
+      <span style="color:#6dff9a;border:1px solid #6dff9a;border-radius:4px;padding:0 6px;font:700 12px 'Avenir Next'">READY</span><span>12°C</span></div>
+
+    <!-- left panel -->
+    <div class="hud" style="left:20px;top:70px;width:236px"><div class="lens"></div>
+      <div class="t">战斗力 · ODO</div><div class="v"><span class="odo">012,580</span> <span style="font-size:12px">km</span></div></div>
+    <div class="abs" style="left:24px;top:140px;width:230px;display:flex;justify-content:space-between">
+      <div><div class="lbl">本次</div><div style="font:italic 800 22px 'Avenir Next Condensed'">12.4<small style="font-size:12px"> km</small></div></div>
+      <div><div class="lbl">用时</div><div style="font:italic 800 22px 'Avenir Next Condensed'">00:32</div></div>
+      <div><div class="lbl">均速</div><div style="font:italic 800 22px 'Avenir Next Condensed'">18<small style="font-size:12px"> km/h</small></div></div>
+    </div>
+    <div class="abs gear" style="left:28px;top:206px;width:200px">
+      ${Object.keys(GEARS).map(g=>`<div data-g="${g}">${g}<span>${GEARS[g]}</span></div>`).join('')}</div>
+    <div class="card" style="left:20px;top:378px;width:236px;height:96px;padding:12px 14px;display:flex;gap:12px;align-items:center">
+      <div style="font-size:46px;line-height:1;color:#6dff9a">↱</div>
+      <div><div style="font:italic 800 26px 'Avenir Next Condensed'">200 m</div><div class="lbl" style="opacity:.75">右转进入 科技路</div><div class="lbl">高德导航</div></div></div>
+    <div class="card" style="left:20px;top:488px;width:236px;height:92px;padding:12px 14px">
+      <div class="lbl">胎压 bar</div>
+      <div style="display:flex;justify-content:space-between;margin-top:6px;font:italic 800 22px 'Avenir Next Condensed'">
+        <span><small class="lbl">前 </small>2.3</span><span><small class="lbl">后 </small>2.5</span></div></div>
+
+    <!-- right panel -->
+    <div class="abs" style="left:774px;top:66px;width:230px">
+      <div style="display:flex;justify-content:space-between;align-items:flex-end">
+        <div class="lbl">龙珠能量 · 电量</div>
+        <div class="num bat" style="font-size:46px;letter-spacing:-1px;background-image:linear-gradient(180deg,#fff3c4,#ff9d14)">78%</div></div>
+      <div class="balls" style="display:flex;gap:3px;margin-top:6px">${[1,2,3,4,5,6,7].map(n=>ball(n,30)).join('')}</div>
+    </div>
+    <div class="card" style="left:768px;top:170px;width:236px;height:80px;padding:12px 14px;display:flex;gap:14px;align-items:center">
+      <div class="radar"></div>
+      <div><div class="lbl">龙珠雷达 · 剩余续航</div><div style="font:italic 800 30px 'Avenir Next Condensed'"><span class="range">42</span><small style="font-size:14px;opacity:.7"> km</small></div></div></div>
+    <div class="card" style="left:768px;top:264px;width:236px;height:100px;padding:12px 14px">
+      <div class="lbl">气 · 实时功率</div>
+      <div style="font:italic 800 28px 'Avenir Next Condensed';color:#6dff9a"><span class="kw2">0.00</span><small style="font-size:14px"> kW</small></div>
+      <div style="height:6px;border-radius:3px;background:rgba(255,255,255,.08);margin-top:6px;overflow:hidden"><div class="kwbar" style="height:100%;width:0;background:linear-gradient(90deg,#2b8a4a,#6dff9a);box-shadow:0 0 8px #6dff9a"></div></div>
+      <div class="lbl driver" style="margin-top:6px"></div></div>
+    <div class="card" style="left:768px;top:378px;width:236px;height:96px;padding:12px 14px;display:flex;gap:12px;align-items:center">
+      <div style="width:56px;height:56px;border-radius:10px;flex:none;background:linear-gradient(135deg,#ff9a1f,#ffd75e);display:flex;align-items:center;justify-content:center;font-size:26px">♪</div>
+      <div style="min-width:0;overflow:hidden"><div style="font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">摩訶不思議アドベンチャー</div><div class="lbl">龙珠 OP · 蓝牙音乐</div></div></div>
+    <div class="card" style="left:768px;top:488px;width:236px;height:92px;padding:12px 14px">
+      <div class="lbl">电池 · 电机温度</div>
+      <div style="display:flex;justify-content:space-between;margin-top:6px;font:italic 800 22px 'Avenir Next Condensed'">
+        <span>28<small class="lbl">°C</small></span><span>41<small class="lbl">°C</small></span></div></div>
+
+    <div class="flash"></div>
+  </div>`;
+}
+
+function ringSVG(p, stage, inner) {
+  const r = RF - 16, seg = 270/8, gap = 1.4;
+  let dim = '', lit = '', ticks = '';
+  STAGES.forEach((s,i) => {
+    const a0 = 135 + i*seg + gap/2, a1 = 135 + (i+1)*seg - gap/2;
+    dim += `<path d="${arcPath(CX,CY,r,a0,a1)}" stroke="${s.c1}" stroke-opacity=".15" stroke-width="16" fill="none"/>`;
+    const f = Math.max(0, Math.min(1, p - i));
+    if (f > 0) lit += `<path d="${arcPath(CX,CY,r,a0,a0+(a1-a0)*f)}" stroke="${s.c1}" stroke-width="16" fill="none"/>`;
+  });
+  for (let k = 0; k <= 40; k++) { const a = 135 + k*270/40, big = k % 5 === 0;
+    const [x0,y0] = polar(CX,CY,r-11,a), [x1,y1] = polar(CX,CY,r-(big?22:16),a);
+    ticks += `<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}" stroke="#fff" stroke-opacity="${big?.5:.2}" stroke-width="${big?2.5:1.5}"/>`; }
+  const [hx,hy] = polar(CX,CY,r,135 + Math.min(p, 7.999)*seg), c = STAGES[stage].c1;
+  const ri = r - 30;
+  return `<defs><filter id="g" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="5" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
+    ${dim}${ticks}
+    <path d="${arcPath(CX,CY,ri,135,405)}" stroke="#fff" stroke-opacity=".07" stroke-width="4" fill="none"/>
+    <path d="${arcPath(CX,CY,ri,135,135+270*Math.max(.002,inner))}" stroke="#6dff9a" stroke-width="4" fill="none" stroke-linecap="round" filter="url(#g)"/>
+    <g filter="url(#g)">${lit}${p>0?`<circle cx="${hx}" cy="${hy}" r="10" fill="#fff"/><circle cx="${hx}" cy="${hy}" r="16" fill="none" stroke="${c}" stroke-width="3"/>`:''}</g>`;
+}
+
+const prevStage = {};
+function update(id, o) {
+  const el = document.getElementById(id), q = s => el.querySelector(s);
+  const v = o.driver === 'speed' ? o.speed : o.power, p = position(v, DRIVERS[o.driver].T);
+  const stage = Math.min(7, Math.floor(p)), st = STAGES[stage], isUI = stage === 7;
+  el.style.background = `radial-gradient(circle at ${CX}px ${CY}px, ${hexA(st.c1,.26)}, transparent 46%),
+    radial-gradient(ellipse at 50% 120%, ${hexA(st.c2,.18)}, transparent 60%), #0a0d14`;
+  q('.lines').style.background = `repeating-conic-gradient(from 0deg at ${CX}px ${CY-40}px, ${hexA(st.c1,.08)} 0 1.2deg, transparent 1.2deg 5deg)`;
+  q('.lines').style.webkitMaskImage = `radial-gradient(circle at ${CX}px ${CY}px, transparent 30%, #000 75%)`;
+  q('.aura').style.background = hexA(st.c1, .5);
+  el.querySelectorAll('.char').forEach(c => c.classList.toggle('on', +c.dataset.i === stage));
+  const grad = isUI ? 'linear-gradient(180deg,#fff,#dfe6ff 45%,#9aa6d6 55%,#f2f4ff)' : `linear-gradient(180deg,#fffbe6,${st.c1} 50%,${st.c2})`;
+  const n = q('.speed'); n.textContent = Math.round(o.speed); n.style.backgroundImage = grad;
+  n.style.filter = `drop-shadow(0 0 2px #000) drop-shadow(0 3px 0 rgba(0,0,0,.6)) drop-shadow(0 0 18px ${hexA(st.c1,.85)})`;
+  const rb = q('.ribbon'); rb.textContent = st.name; rb.style.color = isUI ? '#1a1530' : '#1a0d00';
+  rb.style.background = `linear-gradient(90deg,transparent,${hexA(st.c1,.92)} 15%,${hexA(st.c2,.92)} 85%,transparent)`;
+  q('.kw').textContent = `· 气 ${(o.power/1000).toFixed(2)} kW`;
+  q('.kw2').textContent = (o.power/1000).toFixed(2);
+  q('.kwbar').style.width = Math.min(100, o.power/12) + '%';
+  q('.driver').textContent = o.driver === 'speed' ? '变身驱动：车速' : '变身驱动：功率（爆气模式）';
+  el.querySelectorAll('.gear div').forEach(d => { const on = d.dataset.g === o.gear;
+    d.style.cssText = on ? `color:#111;background:${st.c1};border-color:#fff;box-shadow:0 0 14px ${st.c1};width:150px` : ''; });
+  q('.bat').textContent = o.battery + '%'; q('.range').textContent = o.range;
+  const lit = Math.ceil(o.battery/100*7 - 0.001);
+  el.querySelectorAll('.ball').forEach(b => b.classList.toggle('dim', +b.dataset.n > lit));
+  el.querySelectorAll('.turn').forEach(t => { const on = t.dataset.dir === o.turn;
+    t.querySelector('polygon').setAttribute('fill', on ? '#3fd7ff' : 'rgba(255,255,255,.12)');
+    t.style.filter = on ? 'drop-shadow(0 0 8px #3fd7ff) drop-shadow(0 0 16px #3fd7ff)' : ''; });
+  if (o.time) q('.time').textContent = o.time;
+  const inner = o.driver === 'speed' ? Math.min(1, o.power/1200) : Math.min(1, o.speed/25);
+  q('svg.ring').innerHTML = ringSVG(p, stage, inner);
+  if (prevStage[id] !== undefined && stage > prevStage[id]) { const f = q('.flash'); f.classList.remove('go'); void f.offsetWidth; f.classList.add('go'); }
+  prevStage[id] = stage;
+}
+
+// ---------------- pages ----------------
+const s = new URLSearchParams(location.search).get('s') || 'demo';
+const root = document.getElementById('root');
+const base = { battery:78, gear:'D', range:42, driver:'speed', turn:null };
+
+if (s === 'device' || s === 'devicePower' || s === 'deviceUI') {
+  root.innerHTML = `<div style="padding:30px"><div class="device">${buildScreen('d')}<div class="glare"></div><div class="logo">NINEBOT · 7" TFT</div></div></div>`;
+  if (s === 'device') update('d', { ...base, speed:12, power:520, turn:'L' });
+  if (s === 'devicePower') update('d', { ...base, driver:'power', speed:9, power:720, gear:'S', battery:71, range:38 });
+  if (s === 'deviceUI') update('d', { ...base, speed:25, power:1100, gear:'S', battery:52, range:27, time:'17:58' });
+} else if (s === 'sheet') {
+  const sp = [0,3,8,12,16,20,23,25], pw = [0,90,260,430,580,720,900,1100], bat = [100,95,88,78,70,62,58,52], g = ['ECO','ECO','D','D','D','S','S','S'];
+  const cap = ['0 km/h · 驻车','1–5 km/h','6–10 km/h','11–14 km/h','15–18 km/h','19–21 km/h','22–24 km/h','25 km/h · 满速'];
+  root.innerHTML = `<div class="sheet"><h1>九号 7 寸仪表 · <b>悟空随速度 / 功率变身</b></h1>
+    <div class="sub">1024×600 横屏 · 中央单表盘承载变身，两侧保留九号常规信息（里程 / 档位 / 导航 / 胎压 / 电量 / 续航 / 功率 / 音乐 / 温度）</div>
+    <div class="grid">${STAGES.map((st,i)=>`<div class="cell"><div class="wrap">${buildScreen('d'+i)}</div>
+      <div class="cap"><b style="color:${st.c1}">${i+1}. ${st.name}</b><i>${cap[i]}</i></div></div>`).join('')}</div></div>`;
+  STAGES.forEach((_,i) => update('d'+i, { ...base, speed:sp[i], power:pw[i], battery:bat[i], gear:g[i], range:Math.round(bat[i]*.55) }));
+} else {
+  root.innerHTML = `<div class="demo"><div class="device">${buildScreen('d')}<div class="glare"></div><div class="logo">NINEBOT · 7" TFT</div></div>
+    <div class="panel"><h2>🐉 变身模拟器</h2>
+      <label>变身驱动</label><div class="seg"><button data-d="speed" class="on">按车速</button><button data-d="power">按功率</button></div>
+      <label>车速 <b id="lv">0</b> km/h</label><input id="sp" type="range" min="0" max="25" step="0.5" value="0">
+      <label>功率 <b id="lp">0</b> W</label><input id="pw" type="range" min="0" max="1200" step="10" value="0">
+      <label>电量 <b id="lb">78</b>%</label><input id="bt" type="range" min="0" max="100" value="78">
+      <label>档位</label><div class="seg" id="gs"><button>ECO</button><button class="on">D</button><button>S</button></div>
+      <label><input id="auto" type="checkbox"> 自动模拟一次骑行</label>
+      <div class="tip">升阶：白闪 + 换形态；降阶：平滑褪色。<br>功率模式下，低速爬坡 / 猛加速也能爆气。</div></div></div>`;
+  const o = { ...base, speed:0, power:0 }, $ = id => document.getElementById(id);
+  const render = () => { $('lv').textContent = o.speed; $('lp').textContent = o.power; $('lb').textContent = o.battery;
+    o.range = Math.round(o.battery*.55); update('d', o); };
+  $('sp').oninput = e => { o.speed = +e.target.value; render(); };
+  $('pw').oninput = e => { o.power = +e.target.value; render(); };
+  $('bt').oninput = e => { o.battery = +e.target.value; render(); };
+  document.querySelectorAll('.seg button[data-d]').forEach(b => b.onclick = () => {
+    document.querySelectorAll('.seg button[data-d]').forEach(x => x.classList.toggle('on', x === b)); o.driver = b.dataset.d; render(); });
+  document.querySelectorAll('#gs button').forEach(b => b.onclick = () => {
+    document.querySelectorAll('#gs button').forEach(x => x.classList.toggle('on', x === b)); o.gear = b.textContent; render(); });
+  let t = 0, timer = null;
+  $('auto').onchange = e => { clearInterval(timer); if (!e.target.checked) return; t = 0;
+    timer = setInterval(() => { t += 0.05; const ph = t % 12;
+      const sp = ph < 7 ? Math.min(25, ph*4.2) : ph < 9 ? 25 : Math.max(0, 25 - (ph-9)*9);
+      o.speed = Math.round(sp*2)/2; o.power = Math.round((ph < 7 ? 900 - ph*80 : ph < 9 ? 380 : 0)/10)*10;
+      $('sp').value = o.speed; $('pw').value = o.power; render(); }, 50); };
+  render();
+}
+</script>
+</body>
+</html>

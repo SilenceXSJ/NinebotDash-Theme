@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>龙珠 · 九号仪表主题概念</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: #05070c; }
+  body { font-family: "PingFang SC", "Avenir Next", sans-serif; color: #fff; }
+
+  .dash {
+    position: relative; width: 1280px; height: 480px; overflow: hidden;
+    border-radius: 28px; background: #0a0d14;
+    box-shadow: 0 0 0 6px #1a1f2b, 0 0 0 8px #000;
+  }
+  .speedlines { position: absolute; inset: 0; pointer-events: none; }
+  .char {
+    position: absolute; background-image: url(assets/goku_stages.jpeg);
+    background-size: 400% 200%; background-repeat: no-repeat;
+    mix-blend-mode: lighten;
+    -webkit-mask-image: linear-gradient(to bottom, #000 74%, transparent 100%),
+                        linear-gradient(to right, transparent 0%, #000 9%, #000 91%, transparent 100%);
+    -webkit-mask-composite: source-in; mask-composite: intersect;
+  }
+  .aura { position: absolute; border-radius: 50%; filter: blur(40px); }
+
+  .num {
+    font-family: "Avenir Next Condensed", Impact, sans-serif; font-weight: 800; font-style: italic;
+    line-height: 1; letter-spacing: -4px;
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .ball { position: relative; border-radius: 50%; flex: none; }
+  .ball svg { position: absolute; }
+  .ball.dim { filter: grayscale(1) brightness(.35); opacity: .7; }
+
+  .hud {
+    position: absolute; height: 54px; padding: 6px 18px 6px 70px;
+    background: linear-gradient(90deg, rgba(57,255,122,.28), rgba(57,255,122,.06));
+    border: 1px solid rgba(57,255,122,.55); color: #6dff9a;
+    clip-path: polygon(0 0, 100% 0, 94% 100%, 0 100%);
+    font-family: "SF Mono", Menlo, monospace; text-shadow: 0 0 8px rgba(57,255,122,.8);
+  }
+  .hud .lens {
+    position: absolute; left: 10px; top: 7px; width: 46px; height: 38px; border-radius: 6px 22px 22px 6px;
+    background: radial-gradient(circle at 40% 40%, rgba(160,255,190,.7), rgba(40,200,90,.35) 60%, rgba(0,80,30,.4));
+    box-shadow: 0 0 12px rgba(57,255,122,.7) inset;
+  }
+  .hud .lbl { font-size: 11px; letter-spacing: 1px; opacity: .85; }
+  .hud .val { font-size: 24px; font-weight: 700; letter-spacing: 2px; }
+
+  .radar {
+    position: relative; width: 54px; height: 54px; border-radius: 50%; flex: none;
+    background:
+      radial-gradient(circle, #ffe14d 0 2.5px, transparent 3px) 68% 30% / 100% 100% no-repeat,
+      radial-gradient(circle, #ffe14d 0 2.5px, transparent 3px) 30% 70% / 100% 100% no-repeat,
+      repeating-linear-gradient(0deg, rgba(0,0,0,.35) 0 1px, transparent 1px 9px),
+      repeating-linear-gradient(90deg, rgba(0,0,0,.35) 0 1px, transparent 1px 9px),
+      radial-gradient(circle at 40% 35%, #b9ffb0, #3fcf5a 55%, #167a2c);
+    border: 4px solid #e8e8e8; box-shadow: 0 0 0 2px #555, 0 0 14px rgba(80,255,120,.5);
+  }
+  .radar::before { content:""; position:absolute; left:50%; top:-10px; width:12px; height:8px; margin-left:-6px; background:#ddd; border-radius:3px 3px 0 0; }
+
+  .gear { display: flex; gap: 10px; }
+  .gear span { width: 64px; height: 38px; display:flex; align-items:center; justify-content:center;
+    font: italic 800 22px "Avenir Next Condensed", Impact; color: rgba(255,255,255,.35);
+    border: 1px solid rgba(255,255,255,.15); border-radius: 8px; transform: skewX(-12deg); }
+  .turn { width: 44px; height: 40px; flex: none; }
+
+  .ribbon {
+    position: absolute; left: 50%; transform: translateX(-50%) skewX(-12deg);
+    padding: 5px 26px; font-weight: 900; font-size: 22px; letter-spacing: 4px; white-space: nowrap;
+    border-radius: 4px;
+  }
+  .small { font-size: 13px; opacity: .7; letter-spacing: 1px; }
+
+  /* sheet */
+  .sheet { padding: 30px; width: 1360px; }
+  .sheet h1 { font-size: 34px; font-weight: 900; letter-spacing: 3px; margin-bottom: 4px; }
+  .sheet h1 b { color: #ffcc1a; }
+  .sheet .sub { opacity: .6; margin-bottom: 22px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 26px 30px; }
+  .cell .wrap { width: 640px; height: 240px; }
+  .cell .wrap .dash { transform: scale(.5); transform-origin: 0 0; }
+  .cell .cap { margin-top: 10px; display: flex; gap: 12px; align-items: baseline; }
+  .cell .cap b { font-size: 20px; }
+  .cell .cap i { font-style: normal; opacity: .6; font-size: 14px; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+const STAGES = [
+  { key:'kid',  name:'筋斗云',         short:'云', c1:'#ffd75e', c2:'#ff9a1f', cell:[0,0], range:'0 km/h · 驻车' },
+  { key:'base', name:'孙悟空',         short:'基', c1:'#e6edf7', c2:'#ff8a1f', cell:[1,0], range:'1–5 km/h' },
+  { key:'ssj',  name:'超级赛亚人',     short:'超1', c1:'#ffcc1a', c2:'#ff8a00', cell:[2,0], range:'6–10 km/h' },
+  { key:'ssj2', name:'超级赛亚人 2',   short:'超2', c1:'#ffd83a', c2:'#7fd4ff', cell:[3,0], range:'11–14 km/h' },
+  { key:'ssj3', name:'超级赛亚人 3',   short:'超3', c1:'#ff9a1a', c2:'#ffdd55', cell:[0,1], range:'15–18 km/h' },
+  { key:'god',  name:'超级赛亚人之神', short:'神', c1:'#ff2e4d', c2:'#ff8a3a', cell:[1,1], range:'19–21 km/h' },
+  { key:'blue', name:'超级赛亚人之蓝', short:'蓝', c1:'#19d3ff', c2:'#9af0ff', cell:[2,1], range:'22–24 km/h' },
+  { key:'ui',   name:'自在极意功',     short:'极', c1:'#dfe6ff', c2:'#a37bff', cell:[3,1], range:'25 km/h · 满速' },
+];
+
+const hexA = (h, a) => { const n = parseInt(h.slice(1),16); return `rgba(${n>>16},${(n>>8)&255},${n&255},${a})`; };
+
+const STAR = "50,0 61,35 98,35 68,57 79,91 50,70 21,91 32,57 2,35 39,35";
+const STAR_POS = {
+  1:[[50,52]], 2:[[38,42],[62,62]], 3:[[50,34],[34,62],[66,62]],
+  4:[[36,36],[64,36],[36,64],[64,64]], 5:[[50,28],[28,46],[72,46],[37,70],[63,70]],
+  6:[[33,32],[67,32],[26,54],[74,54],[40,74],[60,74]],
+  7:[[50,50],[50,25],[72,37],[72,63],[50,75],[28,63],[28,37]],
+};
+function ball(n, size, lit, glow) {
+  const s = n===1?34 : n<=3?24 : n<=5?20 : 17;
+  const stars = STAR_POS[n].map(([x,y]) =>
+    `<svg viewBox="0 0 100 100" style="left:${x-s/2}%;top:${y-s/2}%;width:${s}%;height:${s}%"><polygon points="${STAR}" fill="#e3150f" stroke="#7a0000" stroke-width="4"/></svg>`).join('');
+  return `<div class="ball ${lit?'':'dim'}" style="width:${size}px;height:${size}px;
+    background: radial-gradient(circle at 34% 28%, #fffbe0 0 6%, #ffd36a 14%, #ff9d14 45%, #e06a00 78%, #9c3d00 100%);
+    box-shadow: ${lit?`0 0 ${glow||14}px rgba(255,160,30,.85), inset -4px -6px 10px rgba(120,40,0,.5)`:'none'};">${stars}</div>`;
+}
+function balls(level, size, gap, glow) { // level 0..7 (can be fractional: partially lit)
+  let h = '';
+  for (let i=1;i<=7;i++) h += ball(i, size, i <= Math.ceil(level - 0.001), glow);
+  return `<div style="display:flex;gap:${gap}px;align-items:center">${h}</div>`;
+}
+
+function charEl(stage, h, x, y, extra='') {
+  const [c, r] = stage.cell, w = h * 680/765;
+  return `<div class="char" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;
+    background-position:${c*100/3}% ${r*100}%;${extra}"></div>`;
+}
+
+function polar(cx, cy, r, a) { const t = a*Math.PI/180; return [cx + r*Math.cos(t), cy + r*Math.sin(t)]; }
+function arcPath(cx, cy, r, a0, a1) {
+  const [x0,y0] = polar(cx,cy,r,a0), [x1,y1] = polar(cx,cy,r,a1);
+  return `M${x0.toFixed(2)} ${y0.toFixed(2)} A${r} ${r} 0 ${a1-a0>180?1:0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`;
+}
+function gauge(stageIdx, frac, size) {
+  const cx=200, cy=200, r=165, seg=270/8, gap=1.6;
+  let dim='', lit='', labels='', ticks='';
+  STAGES.forEach((s,i) => {
+    const a0 = 135 + i*seg + gap/2, a1 = 135 + (i+1)*seg - gap/2;
+    dim += `<path d="${arcPath(cx,cy,r,a0,a1)}" stroke="${s.c1}" stroke-opacity=".13" stroke-width="22" fill="none"/>`;
+    const f = i < stageIdx ? 1 : i === stageIdx ? frac : 0;
+    if (f > 0) lit += `<path d="${arcPath(cx,cy,r,a0,a0+(a1-a0)*f)}" stroke="${s.c1}" stroke-width="22" fill="none"/>`;
+    const [lx,ly] = polar(cx,cy,r+26,(a0+a1)/2);
+    labels += `<text x="${lx}" y="${ly+4}" text-anchor="middle" font-size="12" font-weight="800" fill="${s.c1}" fill-opacity="${i<=stageIdx?1:.35}">${s.short}</text>`;
+  });
+  for (let a=135; a<=405; a+=270/40) {
+    const [x0,y0]=polar(cx,cy,r-18,a), [x1,y1]=polar(cx,cy,r-(Math.round((a-135)/(270/40))%5===0?30:24),a);
+    ticks += `<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}" stroke="#fff" stroke-opacity=".25" stroke-width="2"/>`;
+  }
+  const endA = 135 + (stageIdx + frac) * seg; const [hx,hy] = polar(cx,cy,r,endA);
+  const c = STAGES[stageIdx].c1;
+  return `<svg viewBox="0 0 400 400" width="${size}" height="${size}" style="overflow:visible">
+    <defs><filter id="g" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="6" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
+    ${dim}${ticks}<g filter="url(#g)">${lit}<circle cx="${hx}" cy="${hy}" r="13" fill="#fff"/><circle cx="${hx}" cy="${hy}" r="20" fill="none" stroke="${c}" stroke-width="3"/></g>${labels}
+  </svg>`;
+}
+
+function turnArrow(dir, on, color='#3fd7ff') {
+  const pts = dir==='L' ? "62,8 62,48 10,28" : "0,8 0,48 52,28";
+  return `<svg class="turn" viewBox="0 0 62 56" style="${on?`filter:drop-shadow(0 0 10px ${color}) drop-shadow(0 0 20px ${color})`:''}">
+    <polygon points="${pts}" fill="${on?color:'rgba(255,255,255,.12)'}" stroke="${on?'#fff':'none'}" stroke-width="2"/></svg>`;
+}
+
+function speedlines(stage, ox, oy) {
+  return `<div class="speedlines" style="background:repeating-conic-gradient(from 0deg at ${ox}% ${oy}%, ${hexA(stage.c1,.09)} 0 1.2deg, transparent 1.2deg 5deg);
+    -webkit-mask-image:radial-gradient(circle at ${ox}% ${oy}%, transparent 18%, #000 60%)"></div>`;
+}
+
+const GEAR_NAME = { ECO:'ECO · 收气', D:'D · 战斗', S:'S · 爆气' };
+
+function dash(o) {
+  const st = STAGES[o.stage], right = o.side === 'right';
+  const charX = right ? 860 : -30, panelX = right ? 40 : 900;
+  const isUI = st.key === 'ui';
+  const numGrad = isUI
+    ? 'linear-gradient(180deg,#ffffff 0%,#dfe6ff 45%,#9aa6d6 55%,#f2f4ff 100%)'
+    : `linear-gradient(180deg,#fffbe6 0%,${st.c1} 50%,${st.c2} 100%)`;
+  return `<div class="dash" style="background:
+      radial-gradient(ellipse at ${right?78:22}% 60%, ${hexA(st.c1,.22)}, transparent 55%),
+      radial-gradient(ellipse at 50% 120%, ${hexA(st.c2,.18)}, transparent 60%), #0a0d14;">
+    ${speedlines(st, right?78:22, 58)}
+    <div class="aura" style="left:${charX+80}px;top:120px;width:300px;height:340px;background:${hexA(st.c1,.35)}"></div>
+    ${charEl(st, 560, charX, -20)}
+
+
+    <!-- gauge -->
+    <div style="position:absolute;left:440px;top:30px;width:400px;height:400px">${gauge(o.stage, o.frac ?? .6, 400)}</div>
+    <div style="position:absolute;left:440px;top:95px;width:400px;text-align:center">
+      <div class="num" style="font-size:190px;background-image:${numGrad};
+        filter:drop-shadow(0 0 2px #000) drop-shadow(0 4px 0 ${hexA('#000000',.6)}) drop-shadow(0 0 22px ${hexA(st.c1,.85)})">${o.speed}</div>
+      <div style="font:italic 700 22px 'Avenir Next';letter-spacing:3px;margin-top:-6px;opacity:.85">km/h</div>
+    </div>
+    <div class="ribbon" style="top:350px;background:linear-gradient(90deg,transparent,${hexA(st.c1,.9)} 15%,${hexA(st.c2,.9)} 85%,transparent);
+      color:${isUI?'#1a1530':'#1a0d00'};text-shadow:0 1px 0 rgba(255,255,255,.4)">${st.name}</div>
+
+    <!-- bottom bar: turn · time · gear · icons · turn -->
+    <div style="position:absolute;left:0;right:0;bottom:12px;display:flex;justify-content:center;align-items:center;gap:22px">
+      ${turnArrow('L', o.turn==='L')}
+      <div style="width:96px;text-align:right;font:600 22px 'Avenir Next';letter-spacing:2px">${o.time}</div>
+      <div class="gear">${['ECO','D','S'].map(g => g===o.gear
+        ? `<span style="width:150px;color:#111;background:${st.c1};border-color:#fff;box-shadow:0 0 16px ${st.c1}">${GEAR_NAME[g]}</span>`
+        : `<span>${g}</span>`).join('')}</div>
+      <div style="width:96px;font-size:12px;line-height:1.5;opacity:.75;white-space:nowrap">☀ 太阳拳<br>ᛒ 蓝牙 · 🔒</div>
+      ${turnArrow('R', o.turn==='R')}
+    </div>
+
+    <!-- side panel -->
+    <div style="position:absolute;left:${panelX}px;top:22px;width:340px">
+      <div class="hud" style="position:relative;width:340px"><div class="lens"></div>
+        <div class="lbl">战斗力 · POWER LEVEL (ODO)</div><div class="val">${o.odo} <span style="font-size:13px">km</span></div></div>
+
+      <div style="margin-top:42px;display:flex;align-items:flex-end;justify-content:space-between">
+        <div class="small">龙珠能量 · 电量</div>
+        <div class="num" style="font-size:54px;letter-spacing:-1px;background-image:linear-gradient(180deg,#fff3c4,#ff9d14)">${o.battery}<span style="font-size:26px">%</span></div>
+      </div>
+      <div style="margin-top:8px">${balls(o.battery/100*7, 42, 7)}</div>
+
+      <div style="margin-top:34px;display:flex;align-items:center;gap:16px">
+        <div class="radar"></div>
+        <div><div class="small">龙珠雷达 · 剩余续航</div>
+          <div style="font:italic 800 34px 'Avenir Next Condensed';letter-spacing:1px">${o.range}<span style="font-size:16px;opacity:.7"> km</span></div></div>
+      </div>
+    </div>
+
+    ${o.warn ? `<div style="position:absolute;left:0;right:0;top:6px;text-align:center"><span style="padding:4px 18px;border-radius:20px;
+      background:${hexA('#a37bff',.25)};border:1px solid ${hexA('#a37bff',.8)};color:#e6dcff;font-size:14px;letter-spacing:2px;
+      box-shadow:0 0 16px ${hexA('#a37bff',.6)}">${o.warn}</span></div>` : ''}
+    ${o.overlay || ''}
+  </div>`;
+}
+
+// ---------- special screens ----------
+function sparkles(n, color, area) {
+  let h=''; let seed=7;
+  const rnd=()=>{ seed=(seed*16807)%2147483647; return seed/2147483647; };
+  for (let i=0;i<n;i++){ const s=2+rnd()*4;
+    h+=`<div style="position:absolute;left:${area.x+rnd()*area.w}px;top:${area.y+rnd()*area.h}px;width:${s}px;height:${s}px;border-radius:50%;
+      background:#fff;box-shadow:0 0 ${s*3}px ${color},0 0 ${s*6}px ${color};opacity:${.4+rnd()*.6}"></div>`; }
+  return h;
+}
+
+function chargeScreen() {
+  const st = STAGES[6], pct = 67, d = 90 + pct*1.6;
+  // ball in source cell at ~(0.28, 0.585) of the cell
+  const h = 600, w = h*680/765, cx = 60 + w*0.28, cy = -40 + h*0.585;
+  const bigText = `<div style="position:absolute;right:-30px;top:-30px;font:900 220px 'PingFang SC';color:${hexA(st.c1,.06)};letter-spacing:-10px;white-space:nowrap">かめはめ波</div>`;
+  return `<div class="dash" style="background:radial-gradient(circle at ${cx}px ${cy}px, ${hexA(st.c1,.35)}, transparent 45%), #070b14">
+    ${bigText}
+    <div class="speedlines" style="background:repeating-conic-gradient(from 0deg at ${cx}px ${cy}px, ${hexA(st.c1,.10)} 0 1deg, transparent 1deg 4deg);
+      -webkit-mask-image:radial-gradient(circle at ${cx}px ${cy}px, transparent 10%, #000 55%)"></div>
+    ${sparkles(60, st.c1, {x:0,y:0,w:1280,h:480})}
+    ${charEl(st, h, 60, -40)}
+    <div style="position:absolute;left:${cx-d/2}px;top:${cy-d/2}px;width:${d}px;height:${d}px;border-radius:50%;
+      background:radial-gradient(circle, #fff 0 25%, #bff6ff 38%, ${hexA(st.c1,.85)} 58%, ${hexA(st.c1,0)} 72%);
+      box-shadow:0 0 60px ${st.c1}, 0 0 120px ${hexA(st.c1,.6)};mix-blend-mode:screen"></div>
+
+    <div style="position:absolute;left:620px;top:44px;width:620px">
+      <div style="font-weight:900;font-size:30px;letter-spacing:6px;color:${st.c1};text-shadow:0 0 14px ${st.c1}">龟派气功 · 蓄力中</div>
+      <div class="small" style="margin-top:4px">KA · ME · HA · ME · …  充电中，请勿骑行</div>
+      <div style="display:flex;align-items:flex-end;gap:24px;margin-top:6px">
+        <div class="num" style="font-size:200px;background-image:linear-gradient(180deg,#ffffff,#bff6ff 45%,${st.c1});
+          filter:drop-shadow(0 0 24px ${hexA(st.c1,.8)})">${pct}<span style="font-size:80px">%</span></div>
+      </div>
+      <div style="margin-top:2px">${balls(pct/100*7, 52, 10, 20)}</div>
+      <div style="display:flex;gap:46px;margin-top:26px;font:600 18px 'Avenir Next'">
+        <div><div class="small">预计充满</div>1 h 20 min</div>
+        <div><div class="small">充电功率</div>360 W</div>
+        <div><div class="small">充满后续航</div>65 km</div>
+      </div>
+    </div>
+    <div style="position:absolute;left:620px;right:40px;bottom:40px;height:10px;border-radius:5px;background:rgba(255,255,255,.08);overflow:hidden">
+      <div style="width:${pct}%;height:100%;background:linear-gradient(90deg,${hexA(st.c1,.3)},${st.c1},#fff);box-shadow:0 0 14px ${st.c1}"></div></div>
+  </div>`;
+}
+
+function bootScreen() {
+  const kid = STAGES[0];
+  // Shenron body: sinuous path around the light pillar
+  const body = "M 1230 40 C 1060 60, 1010 210, 860 250 C 760 280, 800 420, 640 440 C 470 460, 430 330, 470 250 C 510 170, 640 150, 700 200";
+  const ring = [...Array(7)].map((_,i)=>{ const a=-90+i*360/7, r=95; const [x,y]=polar(640,330,r,a);
+    return `<div style="position:absolute;left:${x-26}px;top:${y-26}px">${ball(i+1,52,true,26)}</div>`; }).join('');
+  const bolt = (x, s) => `<path d="M${x} -10 l${-20*s} 70 l${18*s} 4 l${-30*s} 90 l${16*s} 3 l${-26*s} 80" stroke="#cfe6ff" stroke-width="3" fill="none" opacity=".75"/>`;
+  return `<div class="dash" style="background:
+      radial-gradient(ellipse at 50% 70%, rgba(255,190,60,.30), transparent 40%),
+      radial-gradient(ellipse at 50% 0%, rgba(40,90,60,.55), transparent 65%),
+      linear-gradient(180deg,#0b1a14,#060a10 70%)">
+    <svg width="1280" height="480" style="position:absolute;inset:0">
+      <defs>
+        <linearGradient id="dg" x1="0" x2="1"><stop offset="0" stop-color="#1f7a3a"/><stop offset=".5" stop-color="#3fcf5a"/><stop offset="1" stop-color="#1a6a32"/></linearGradient>
+        <filter id="dglow"><feGaussianBlur stdDeviation="8" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+        <linearGradient id="pillar" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#fff2b0" stop-opacity="0"/><stop offset=".6" stop-color="#ffd25a" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity=".9"/></linearGradient>
+      </defs>
+      ${bolt(180,1)}${bolt(1120,-1)}${bolt(330,.6)}
+      <g filter="url(#dglow)">
+        <path d="${body}" stroke="#0a2e16" stroke-width="62" fill="none" stroke-linecap="round"/>
+        <path d="${body}" stroke="url(#dg)" stroke-width="54" fill="none" stroke-linecap="round"/>
+        <path d="${body}" stroke="#0f4a22" stroke-width="46" fill="none" stroke-dasharray="2 9" opacity=".55"/>
+        <path d="${body}" stroke="#e9d483" stroke-width="16" fill="none" transform="translate(0,13)" opacity=".9"/>
+        <path d="${body}" stroke="#9c8530" stroke-width="16" fill="none" stroke-dasharray="1.5 7" transform="translate(0,13)"/>
+        <path d="${body}" stroke="#c23a1a" stroke-width="6" fill="none" stroke-dasharray="10 22" transform="translate(0,-27)" opacity=".8"/>
+      </g>
+      <!-- storm clouds swallow the head; only glowing red eyes and whiskers show -->
+      <g filter="url(#dglow)">
+        ${[[1120,20,90],[1210,50,80],[1040,40,60],[1260,0,90],[1160,90,60],[980,0,70]].map(([x,y,r])=>`<circle cx="${x}" cy="${y}" r="${r}" fill="#13241c"/>`).join('')}
+      </g>
+      <path d="M 1060 70 Q 960 110 880 70" stroke="#e8d27a" stroke-width="3" fill="none" opacity=".8"/>
+      <path d="M 1070 84 Q 980 150 870 130" stroke="#e8d27a" stroke-width="3" fill="none" opacity=".8"/>
+      <g filter="url(#dglow)">
+        <ellipse cx="1105" cy="52" rx="16" ry="7" fill="#ff2a2a" transform="rotate(12 1105 52)"/>
+        <ellipse cx="1165" cy="46" rx="16" ry="7" fill="#ff2a2a" transform="rotate(-8 1165 46)"/>
+      </g>
+    </svg>
+    <div style="position:absolute;left:600px;top:-20px;width:80px;height:380px;filter:blur(18px);
+      background:linear-gradient(180deg,rgba(255,240,170,0),rgba(255,210,90,.55) 60%,rgba(255,255,255,.9))"></div>
+    ${ring}
+    ${charEl(kid, 230, 40, 230, 'transform:rotate(-6deg)')}
+    <div style="position:absolute;left:0;right:0;top:36px;text-align:center">
+      <div style="font:900 64px 'PingFang SC';letter-spacing:10px;color:#fff3c4;
+        text-shadow:0 0 4px #000,0 4px 0 #8a3b00,0 0 30px rgba(255,170,40,.9)">出来吧，神龙！</div>
+      <div class="small" style="margin-top:6px">集齐七颗龙珠 · 车辆自检中 …</div>
+    </div>
+    <div style="position:absolute;left:0;right:0;bottom:22px;text-align:center;font:700 16px 'Avenir Next';letter-spacing:8px;opacity:.6">NINEBOT · DRAGON EDITION</div>
+  </div>`;
+}
+
+// ---------- routing ----------
+const q = new URLSearchParams(location.search), s = q.get('s') || 'main';
+const root = document.getElementById('root');
+const base = { time:'17:52', odo:'012,580', battery:78, range:42, gear:'D' };
+
+if (s === 'main') {
+  root.innerHTML = dash({ ...base, stage:3, frac:.5, speed:12, turn:'L' });
+} else if (s === 'ui') {
+  root.innerHTML = dash({ ...base, stage:7, frac:1, speed:25, battery:56, range:28, odo:'012,618', time:'17:58', gear:'S', side:'right',
+    warn:'身体自己动起来了 … 已达限速，注意安全',
+    overlay: sparkles(70, '#a37bff', {x:820,y:0,w:460,h:480}) });
+} else if (s === 'charge') {
+  root.innerHTML = chargeScreen();
+} else if (s === 'boot') {
+  root.innerHTML = bootScreen();
+} else if (s === 'sheet') {
+  const speeds = [0, 4, 8, 12, 16, 20, 23, 25], gears = ['ECO','ECO','D','D','D','S','S','S'];
+  const bats = [100, 92, 85, 78, 70, 62, 58, 56];
+  root.innerHTML = `<div class="sheet"><h1>速度即变身 · <b>SPEED = TRANSFORMATION</b></h1>
+    <div class="sub">车速越快，悟空形态越强 —— 整套 UI 配色、光效、字体发光随形态实时切换（新国标 25 km/h 档位映射）</div>
+    <div class="grid">${STAGES.map((st,i)=>`<div class="cell"><div class="wrap">${dash({ ...base, stage:i, frac: i===0?0:.6, speed:speeds[i],
+      gear:gears[i], battery:bats[i], range:Math.round(bats[i]*.55), side: i===7?'right':'left' })}</div>
+      <div class="cap"><b style="color:${st.c1}">${i+1}. ${st.name}</b><i>${st.range}</i></div></div>`).join('')}</div></div>`;
+}
+</script>
+</body>
+</html>

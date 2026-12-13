@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>龙珠单仪表 · 速度/功率驱动变身</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #05070c; color: #fff; font-family: "PingFang SC", "Avenir Next", sans-serif; }
+
+  .dial { position: relative; width: 720px; height: 720px; border-radius: 50%; flex: none;
+    background: radial-gradient(circle at 50% 40%, #2a2f3a, #0c0f16 70%);
+    box-shadow: 0 0 0 10px #161a24, 0 0 0 12px #000, 0 0 0 14px #3a4050, 0 30px 80px rgba(0,0,0,.8); }
+  .face { position: absolute; inset: 14px; border-radius: 50%; overflow: hidden; background: #0a0d14;
+    transition: background .5s; }
+  .lines { position: absolute; inset: 0; transition: opacity .5s; }
+  .char { position: absolute; left: 50%; background-image: url(assets/goku_stages.jpeg);
+    background-size: 400% 200%; background-repeat: no-repeat; mix-blend-mode: lighten;
+    opacity: 0; transition: opacity .35s, transform .35s; transform: translateX(-50%) scale(.96);
+    -webkit-mask-image: linear-gradient(to bottom, #000 55%, transparent 88%),
+                        linear-gradient(to right, transparent 0%, #000 12%, #000 88%, transparent 100%);
+    -webkit-mask-composite: source-in; mask-composite: intersect; }
+  .char.on { opacity: 1; transform: translateX(-50%) scale(1); }
+  .shade { position: absolute; inset: 0; background: linear-gradient(to bottom, transparent 46%, rgba(6,8,13,.78) 70%, rgba(6,8,13,.95) 100%); }
+  .flash { position: absolute; inset: 0; border-radius: 50%; pointer-events: none; opacity: 0;
+    background: radial-gradient(circle at 50% 42%, #fff 0, rgba(255,255,255,.85) 25%, transparent 70%); }
+  .flash.go { animation: flash .6s ease-out; }
+  @keyframes flash { 0% { opacity: 1 } 100% { opacity: 0 } }
+  .aura { position: absolute; left: 50%; top: 18%; width: 62%; height: 70%; transform: translateX(-50%);
+    border-radius: 50%; filter: blur(50px); transition: background .5s; animation: pulse 1.2s ease-in-out infinite alternate; }
+  @keyframes pulse { from { transform: translateX(-50%) scale(.94) } to { transform: translateX(-50%) scale(1.06) } }
+  svg.ring { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
+
+  .num { font-family: "Avenir Next Condensed", Impact, sans-serif; font-weight: 800; font-style: italic;
+    line-height: 1; letter-spacing: -4px; -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .speed { position: absolute; left: 0; right: 0; top: 398px; text-align: center; }
+  .speed .num { font-size: 144px; }
+  .unit { font: italic 700 18px "Avenir Next"; letter-spacing: 3px; opacity: .8; margin-top: -4px; }
+  .ribbon { position: absolute; left: 50%; top: 574px; transform: translateX(-50%) skewX(-12deg);
+    padding: 4px 26px; font-weight: 900; font-size: 22px; letter-spacing: 4px; white-space: nowrap; border-radius: 4px;
+    transition: background .4s, color .4s; }
+  .side { position: absolute; top: 470px; text-align: center; font: italic 800 30px "Avenir Next Condensed"; }
+  .side small { display: block; font: 400 11px "PingFang SC"; letter-spacing: 1px; opacity: .65; font-style: normal; }
+  .ball { position: absolute; border-radius: 50%; }
+  .ball svg { position: absolute; }
+  .ball.dim { filter: grayscale(1) brightness(.35); }
+  .turn { position: absolute; top: 330px; width: 34px; height: 34px; }
+
+  /* page layouts */
+  .page-hero { width: 1000px; height: 820px; display: flex; align-items: center; justify-content: center; position: relative; }
+  .page-hero .note { position: absolute; left: 30px; top: 26px; }
+  .page-hero .note b { font-size: 24px; letter-spacing: 2px; }
+  .sheet { padding: 30px 34px; width: 1500px; }
+  .sheet h1 { font-size: 32px; font-weight: 900; letter-spacing: 3px; }
+  .sheet h1 b { color: #ffcc1a; }
+  .sheet .sub { opacity: .6; margin: 6px 0 24px; }
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 24px 20px; }
+  .cell .wrap { width: 340px; height: 340px; margin: 0 auto; }
+  .cell .wrap .dial { transform: scale(.4722); transform-origin: 0 0; }
+  .cell .cap { text-align: center; margin-top: 12px; }
+  .cell .cap b { font-size: 19px; }
+  .cell .cap div { font-size: 13px; opacity: .6; margin-top: 2px; }
+
+  .demo { display: flex; gap: 60px; align-items: center; padding: 40px 50px; }
+  .panel { width: 380px; }
+  .panel h2 { font-size: 26px; letter-spacing: 2px; margin-bottom: 18px; }
+  .panel label { display: block; margin: 22px 0 8px; opacity: .8; }
+  .panel input[type=range] { width: 100%; accent-color: #ffcc1a; }
+  .seg { display: flex; gap: 8px; }
+  .seg button { flex: 1; padding: 10px; border-radius: 8px; border: 1px solid #444; background: #151924; color: #ccc; font-size: 15px; cursor: pointer; }
+  .seg button.on { background: #ffcc1a; color: #111; border-color: #ffcc1a; font-weight: 700; }
+  .panel .tip { font-size: 13px; opacity: .55; line-height: 1.7; margin-top: 24px; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+const STAGES = [
+  { name:'筋斗云',         c1:'#ffd75e', c2:'#ff9a1f', cell:[0,0], h:560, top:40 },
+  { name:'孙悟空',         c1:'#e6edf7', c2:'#ff8a1f', cell:[1,0], h:640, top:6 },
+  { name:'超级赛亚人',     c1:'#ffcc1a', c2:'#ff8a00', cell:[2,0], h:640, top:0 },
+  { name:'超级赛亚人 2',   c1:'#ffd83a', c2:'#7fd4ff', cell:[3,0], h:640, top:0 },
+  { name:'超级赛亚人 3',   c1:'#ff9a1a', c2:'#ffdd55', cell:[0,1], h:640, top:0 },
+  { name:'超级赛亚人之神', c1:'#ff2e4d', c2:'#ff8a3a', cell:[1,1], h:640, top:0 },
+  { name:'超级赛亚人之蓝', c1:'#19d3ff', c2:'#9af0ff', cell:[2,1], h:640, top:0 },
+  { name:'自在极意功',     c1:'#dfe6ff', c2:'#a37bff', cell:[3,1], h:640, top:0 },
+];
+// Thresholds: the value at which each stage begins (index = stage). Last entry = full ring.
+const DRIVERS = {
+  speed: { label:'车速', unit:'km/h', T:[0, 1, 6, 11, 15, 19, 22, 25, 25.01] },
+  power: { label:'功率', unit:'W',    T:[0, 1, 150, 300, 450, 600, 800, 1000, 1200] },
+};
+function position(v, T) { // 0..8 continuous
+  if (v <= 0) return 0;
+  for (let i = 1; i < 8; i++) if (v < T[i+1]) return i + Math.max(0, (v - T[i]) / (T[i+1] - T[i]));
+  return 8;
+}
+const hexA = (h, a) => { const n = parseInt(h.slice(1),16); return `rgba(${n>>16},${(n>>8)&255},${n&255},${a})`; };
+const polar = (cx, cy, r, a) => { const t = a*Math.PI/180; return [cx + r*Math.cos(t), cy + r*Math.sin(t)]; };
+function arcPath(cx, cy, r, a0, a1) {
+  const [x0,y0] = polar(cx,cy,r,a0), [x1,y1] = polar(cx,cy,r,a1);
+  return `M${x0.toFixed(2)} ${y0.toFixed(2)} A${r} ${r} 0 ${a1-a0>180?1:0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`;
+}
+
+const STAR = "50,0 61,35 98,35 68,57 79,91 50,70 21,91 32,57 2,35 39,35";
+const STAR_POS = { 1:[[50,52]], 2:[[38,42],[62,62]], 3:[[50,34],[34,62],[66,62]], 4:[[36,36],[64,36],[36,64],[64,64]],
+  5:[[50,28],[28,46],[72,46],[37,70],[63,70]], 6:[[33,32],[67,32],[26,54],[74,54],[40,74],[60,74]],
+  7:[[50,50],[50,25],[72,37],[72,63],[50,75],[28,63],[28,37]] };
+function ballHTML(n, size, x, y) {
+  const s = n===1?34 : n<=3?24 : n<=5?20 : 17;
+  const stars = STAR_POS[n].map(([px,py]) => `<svg viewBox="0 0 100 100" style="left:${px-s/2}%;top:${py-s/2}%;width:${s}%;height:${s}%"><polygon points="${STAR}" fill="#e3150f"/></svg>`).join('');
+  return `<div class="ball" data-n="${n}" style="left:${x-size/2}px;top:${y-size/2}px;width:${size}px;height:${size}px;
+    background:radial-gradient(circle at 34% 28%, #fffbe0 0 6%, #ffd36a 14%, #ff9d14 45%, #e06a00 78%, #9c3d00 100%);
+    box-shadow:0 0 10px rgba(255,160,30,.8)">${stars}</div>`;
+}
+
+// ---------- build one dial (static DOM; update() mutates it) ----------
+function buildDial(id) {
+  const C = 346; // face center (face is 692px)
+  const chars = STAGES.map((s,i) => { const w = s.h*680/765;
+    return `<div class="char" data-i="${i}" style="top:${s.top}px;width:${w}px;height:${s.h}px;background-position:${s.cell[0]*100/3}% ${s.cell[1]*100}%"></div>`; }).join('');
+  const balls = [...Array(7)].map((_,i) => { const [x,y] = polar(C, C, 318, 115 - i*8.33); return ballHTML(i+1, 32, x, y); }).join('');
+  return `<div class="dial" id="${id}"><div class="face">
+      <div class="lines"></div><div class="aura"></div>${chars}<div class="shade"></div>
+      <svg class="ring" viewBox="0 0 692 692"></svg>
+      <div class="speed"><div class="num">0</div><div class="unit">km/h <span class="sub2" style="color:#6dff9a;margin-left:10px;font-style:normal;font-size:14px"></span></div></div>
+      <div class="side" style="left:96px"><span class="gear">D</span><small>档位</small></div>
+      <div class="side" style="right:84px"><span class="range">42</span><small>续航 km</small></div>
+      <div class="ribbon">筋斗云</div>
+      ${balls}
+      <div class="flash"></div>
+    </div></div>`;
+}
+
+function ringSVG(p, stage, inner) {
+  const C = 346, r = 322, seg = 270/8, gap = 1.4;
+  let dim = '', lit = '', ticks = '';
+  STAGES.forEach((s,i) => {
+    const a0 = 135 + i*seg + gap/2, a1 = 135 + (i+1)*seg - gap/2;
+    dim += `<path d="${arcPath(C,C,r,a0,a1)}" stroke="${s.c1}" stroke-opacity=".14" stroke-width="20" fill="none"/>`;
+    const f = Math.max(0, Math.min(1, p - i));
+    if (f > 0) lit += `<path d="${arcPath(C,C,r,a0,a0+(a1-a0)*f)}" stroke="${s.c1}" stroke-width="20" fill="none"/>`;
+  });
+  for (let k = 0; k <= 48; k++) { const a = 135 + k*270/48, big = k % 6 === 0;
+    const [x0,y0] = polar(C,C,r-14,a), [x1,y1] = polar(C,C,r-(big?28:20),a);
+    ticks += `<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}" stroke="#fff" stroke-opacity="${big?.5:.22}" stroke-width="${big?3:2}"/>`; }
+  const endA = 135 + Math.min(p, 7.999)*seg; const [hx,hy] = polar(C,C,r,endA);
+  const c = STAGES[stage].c1;
+  // inner thin arc: secondary metric 0..1
+  const ri = 292, ia1 = 135 + 270*Math.max(0.001, inner);
+  return `<defs><filter id="g" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="6" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
+    ${dim}${ticks}
+    <path d="${arcPath(C,C,ri,135,405)}" stroke="#fff" stroke-opacity=".08" stroke-width="5" fill="none"/>
+    <path d="${arcPath(C,C,ri,135,ia1)}" stroke="#6dff9a" stroke-width="5" fill="none" stroke-linecap="round" filter="url(#g)"/>
+    <g filter="url(#g)">${lit}${p>0?`<circle cx="${hx}" cy="${hy}" r="12" fill="#fff"/><circle cx="${hx}" cy="${hy}" r="19" fill="none" stroke="${c}" stroke-width="3"/>`:''}</g>`;
+}
+
+const state = {};
+function update(id, o) { // o: {speed, power, driver, battery, gear, range}
+  const el = document.getElementById(id), f = el.querySelector('.face');
+  const D = DRIVERS[o.driver], v = o.driver === 'speed' ? o.speed : o.power;
+  const p = position(v, D.T), stage = Math.min(7, Math.floor(p)), st = STAGES[stage];
+  const prev = state[id];
+  f.style.background = `radial-gradient(circle at 50% 45%, ${hexA(st.c1,.30)}, transparent 60%), radial-gradient(circle at 50% 110%, ${hexA(st.c2,.25)}, transparent 55%), #0a0d14`;
+  f.querySelector('.lines').style.background = `repeating-conic-gradient(from 0deg at 50% 42%, ${hexA(st.c1,.10)} 0 1.2deg, transparent 1.2deg 5deg)`;
+  f.querySelector('.lines').style.webkitMaskImage = 'radial-gradient(circle at 50% 42%, transparent 22%, #000 62%)';
+  f.querySelector('.aura').style.background = hexA(st.c1, .45);
+  f.querySelectorAll('.char').forEach(c => c.classList.toggle('on', +c.dataset.i === stage));
+  const isUI = stage === 7;
+  const grad = isUI ? 'linear-gradient(180deg,#fff,#dfe6ff 45%,#9aa6d6 55%,#f2f4ff)' : `linear-gradient(180deg,#fffbe6,${st.c1} 50%,${st.c2})`;
+  const n = f.querySelector('.speed .num');
+  n.textContent = Math.round(o.speed); n.style.backgroundImage = grad;
+  n.style.filter = `drop-shadow(0 0 2px #000) drop-shadow(0 4px 0 rgba(0,0,0,.6)) drop-shadow(0 0 22px ${hexA(st.c1,.85)})`;
+  const rb = f.querySelector('.ribbon');
+  rb.textContent = st.name; rb.style.color = isUI ? '#1a1530' : '#1a0d00';
+  rb.style.background = `linear-gradient(90deg,transparent,${hexA(st.c1,.92)} 15%,${hexA(st.c2,.92)} 85%,transparent)`;
+  f.querySelector('.gear').textContent = o.gear; f.querySelector('.gear').style.color = st.c1;
+  f.querySelector('.range').textContent = o.range;
+  const lit = Math.ceil(o.battery/100*7 - 0.001);
+  f.querySelectorAll('.ball').forEach(b => b.classList.toggle('dim', +b.dataset.n > lit));
+  const inner = o.driver === 'speed' ? Math.min(1, o.power/1200) : Math.min(1, o.speed/25);
+  const innerLabel = `气 ${(o.power/1000).toFixed(2)} kW`;
+  f.querySelector('svg.ring').innerHTML = ringSVG(p, stage, inner);
+  f.querySelector('.sub2').textContent = '· ' + innerLabel;
+  if (prev !== undefined && stage > prev) { const fl = f.querySelector('.flash'); fl.classList.remove('go'); void fl.offsetWidth; fl.classList.add('go'); }
+  state[id] = stage;
+  return stage;
+}
+
+// ---------- pages ----------
+const q = new URLSearchParams(location.search), s = q.get('s') || 'demo';
+const root = document.getElementById('root');
+const base = { battery:78, gear:'D', range:42, driver:'speed' };
+
+if (s === 'hero') {
+  root.innerHTML = `<div class="page-hero">${buildDial('d')}
+    <div class="note"><b>龙珠单仪表</b><div style="opacity:.6;margin-top:6px">外环 = 变身气（车速驱动）· 内绿环 = 功率</div></div></div>`;
+  update('d', { ...base, speed:12, power:620 });
+} else if (s === 'heroPower') {
+  root.innerHTML = `<div class="page-hero">${buildDial('d')}
+    <div class="note"><b>功率驱动模式</b><div style="opacity:.6;margin-top:6px">车速才 9 km/h，但爬坡大功率 → 直接爆气超赛之神<br>外环 = 变身气（功率驱动）· 内绿环 = 车速</div></div></div>`;
+  update('d', { ...base, driver:'power', speed:9, power:720, gear:'S' });
+} else if (s === 'sheet') {
+  const speeds = [0, 3, 8, 12, 16, 20, 23, 25], bats = [100, 95, 88, 78, 70, 62, 58, 52], gears = ['P','ECO','D','D','D','S','S','S'];
+  const caps = ['0 km/h · 驻车','1–5 km/h','6–10 km/h','11–14 km/h','15–18 km/h','19–21 km/h','22–24 km/h','25 km/h · 满速'];
+  const pw = ['0–150 W','150–300 W','300–450 W','450–600 W','600–800 W','800–1000 W','1000 W+'];
+  root.innerHTML = `<div class="sheet"><h1>同一块表盘 · <b>随速度 / 功率变身</b></h1>
+    <div class="sub">表盘结构不变，人物、配色、光效、数字发光跟着「变身气」外环实时切换；升阶时全屏白闪</div>
+    <div class="grid">${STAGES.map((st,i)=>`<div class="cell"><div class="wrap">${buildDial('d'+i)}</div>
+      <div class="cap"><b style="color:${st.c1}">${i+1}. ${st.name}</b><div>车速 ${caps[i]}${i?` &nbsp;|&nbsp; 功率 ${pw[i-1]}`:''}</div></div></div>`).join('')}</div></div>`;
+  STAGES.forEach((_,i) => update('d'+i, { ...base, speed:speeds[i], power:[0,80,250,420,560,700,900,1100][i], battery:bats[i], gear:gears[i], range:Math.round(bats[i]*.55) }));
+} else {
+  // interactive demo
+  root.innerHTML = `<div class="demo">${buildDial('d')}
+    <div class="panel"><h2>🐉 变身模拟器</h2>
+      <label>变身驱动</label>
+      <div class="seg"><button data-d="speed" class="on">按车速</button><button data-d="power">按功率</button></div>
+      <label>车速 <b id="lv">0</b> km/h</label><input id="sp" type="range" min="0" max="25" step="0.5" value="0">
+      <label>功率 <b id="lp">0</b> W</label><input id="pw" type="range" min="0" max="1200" step="10" value="0">
+      <label>电量 <b id="lb">78</b>%</label><input id="bt" type="range" min="0" max="100" value="78">
+      <label><input id="auto" type="checkbox"> 自动模拟一次骑行</label>
+      <div class="tip">拖动滑块看悟空实时变身。<br>升阶：白闪 + 换形态；降阶：平滑褪色。<br>功率模式下，低速爬坡 / 猛加速也能爆气。</div>
+    </div></div>`;
+  const o = { ...base, speed:0, power:0 };
+  const $ = id => document.getElementById(id);
+  const render = () => { $('lv').textContent = o.speed; $('lp').textContent = o.power; $('lb').textContent = o.battery;
+    o.range = Math.round(o.battery*.55); update('d', o); };
+  $('sp').oninput = e => { o.speed = +e.target.value; render(); };
+  $('pw').oninput = e => { o.power = +e.target.value; render(); };
+  $('bt').oninput = e => { o.battery = +e.target.value; render(); };
+  document.querySelectorAll('.seg button').forEach(b => b.onclick = () => {
+    document.querySelectorAll('.seg button').forEach(x => x.classList.toggle('on', x === b)); o.driver = b.dataset.d; render(); });
+  let t = 0, timer = null;
+  $('auto').onchange = e => { clearInterval(timer); if (!e.target.checked) return; t = 0;
+    timer = setInterval(() => { t += 0.05; const ph = t % 12;
+      const sp = ph < 7 ? Math.min(25, ph*4.2) : ph < 9 ? 25 : Math.max(0, 25 - (ph-9)*9);
+      const accel = ph < 7 ? 900 - ph*80 : ph < 9 ? 380 : 0;
+      o.speed = Math.round(sp*2)/2; o.power = Math.round(accel/10)*10;
+      $('sp').value = o.speed; $('pw').value = o.power; render(); }, 50); };
+  render();
+}
+</script>
+</body>
+</html>

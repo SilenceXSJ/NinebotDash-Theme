@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "id": "dragon_ball",
+  "version": "1.0.0",
+  "name": "七龙珠 · 晨曦觉醒",
+  "shortTag": "自在极意",
+  "subtitle": "踏云穿过晨曦，向四星龙珠发出龟派气功",
+  "description": "速度和出力驱动悟空的五种形态。七颗龙珠显示车辆电量，龙脉随功率或纵向加速度流动。支持导航和专属氮气动画。",
+  "author": "SilenceXSJ",
+  "authorUrl": "https://github.com/SilenceXSJ",
+  "license": "UNLICENSED",
+  "appearance": "dark",
+  "brands": ["all"],
+  "screens": ["all"],
+  "tags": ["racing", "navigation"],
+  "entryFile": "DragonBallTheme.swift",
+  "entry": "drawDragonBallTheme",
+  "nitroEntry": "drawDragonBallNitro",
+  "preview": "preview.jpg",
+  "assets": [
+    "assets/bg_dawn.jpg",
+    "assets/db_cloud.webp",
+    "assets/db_rise.webp",
+    "assets/db_blue.webp",
+    "assets/db_silver.webp"
+  ],
+  "capabilities": {
+    "reactive": true,
+    "navigation": true,
+    "mapBackdrop": true,
+    "continuousDynamic": true,
+    "fullScreenMap": false,
+    "requiresNinebotBLE": false,
+    "usesGear": false,
+    "nitroOpaqueTakeover": false,
+    "customWallpaper": false
+  },
+  "mirrors": []
+}
