@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "id": "misport_ultra",
+  "name": "MiSport Ultra",
+  "shortTag": "亮金双弧仪表",
+  "subtitle": "SU7 Ultra 风格 · 高能金色点阵 · 氮气加速光浪",
+  "description": "基于 @Fancy 的 MiSport 1.1.1 改制的非官方主题。码表、能量条与换挡光波共用中轴，双弧与水平光翼随挡位变色。高能光浪随输出功率和车速向外推进，氮气强度控制加速节奏。回收时下弧染绿，无功率时显示纵向 G 值。支持导航分屏与自定义壁纸。",
+  "author": "@Fancy / SilenceXSJ",
+  "authorUrl": "https://github.com/zyfzsi",
+  "version": "1.4.1",
+  "minAppVersion": "1.6.8",
+  "license": "GPL-3.0-only",
+  "entryFile": "MiSportUltraTheme.swift",
+  "entry": "drawMiSportUltraTheme",
+  "nitroEntry": "drawMiSportUltraNitro",
+  "preview": "preview.jpg",
+  "assets": [],
+  "mirrors": [
+    "https://gitee.com/SilenceXSJ/NinebotDash-Theme"
+  ],
+  "appearance": "dark",
+  "brands": [
+    "all"
+  ],
+  "screens": [
+    "all"
+  ],
+  "tags": [
+    "scifi",
+    "racing",
+    "navigation"
+  ],
+  "capabilities": {
+    "reactive": true,
+    "navigation": true,
+    "mapBackdrop": true,
+    "continuousDynamic": false,
+    "fullScreenMap": false,
+    "requiresNinebotBLE": false,
+    "usesGear": true,
+    "nitroOpaqueTakeover": false,
+    "customWallpaper": true
+  }
+}
