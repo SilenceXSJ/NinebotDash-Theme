@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "id": "dragon_ball_ssj",
+  "version": "1.0.0",
+  "minAppVersion": "1.6.8",
+  "name": "七龙珠·超赛",
+  "shortTag": "超赛觉醒",
+  "subtitle": "黑发蓄力，金焰升腾，雷光破空",
+  "description": "悟空立于夜幕下的玄武岩擂台。随车速从黑发常态突破到超级赛亚人，再到超二。支持高德骑行导航、胎压监测、功率与纵向 G 值切换及专属氮气特效。",
+  "author": "SilenceXSJ",
+  "authorUrl": "https://github.com/SilenceXSJ",
+  "license": "UNLICENSED",
+  "appearance": "dark",
+  "brands": ["all"],
+  "screens": ["all"],
+  "tags": ["racing", "navigation"],
+  "entryFile": "DragonBallSSJTheme.swift",
+  "entry": "drawDragonBallSSJTheme",
+  "nitroEntry": "drawDragonBallSSJNitro",
+  "preview": "preview.jpg",
+  "assets": [
+    "assets/bg_basalt.jpg",
+    "assets/goku_base.webp",
+    "assets/goku_ssj1.webp",
+    "assets/goku_ssj2.webp",
+    "assets/aura_ssj1.webp",
+    "assets/aura_ssj2.webp",
+    "assets/db_rocks.webp"
+  ],
+  "capabilities": {
+    "reactive": true,
+    "navigation": true,
+    "mapBackdrop": true,
+    "continuousDynamic": true,
+    "fullScreenMap": false,
+    "requiresNinebotBLE": false,
+    "usesGear": false,
+    "nitroOpaqueTakeover": false,
+    "customWallpaper": false
+  },
+  "mirrors": ["https://gitee.com/SilenceXSJ/NinebotDash-Theme"]
+}
