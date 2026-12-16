@@ -20,11 +20,11 @@ import Foundation
 // swiftCase: miSportUltra
 // kotlinCase: MI_SPORT_ULTRA
 // tier: community
-// version: 1.4.1
+// version: 1.4.8
 // name: MiSport Ultra
 // shortTag: 亮金双弧仪表
 // subtitle: SU7 Ultra 风格 · 高能金色点阵 · 氮气加速光浪
-// description: 基于 @Fancy 的 MiSport 1.1.1 改制的非官方主题。码表、能量条与换挡光波共用中轴，双弧与水平光翼随挡位变色。高能光浪随输出功率和车速向外推进，氮气强度控制加速节奏。回收时下弧染绿，无功率时显示纵向 G 值。支持导航分屏与自定义壁纸。
+// description: 基于 @Fancy 的 MiSport 1.1.1 改制的非官方主题。金色点阵随功率、车速和氮气强度向外推进，放大双弧与车速，功率在码表下方居中，回收时转为绿色。电量和电压在右侧显示。底栏显示时钟、胎压和天气，4.3 寸为原车指示灯分区留位。支持导航分屏与自定义壁纸。
 // author: @Fancy / SilenceXSJ
 // authorUrl: https://github.com/zyfzsi
 // appearance: dark
@@ -51,28 +51,59 @@ private func fwWorkBottom(_ sp: DashScreenProfile) -> Double {
 
 // Use the same physical bar boundary in the cockpit and the nitro overlay.
 private func fwDockBarHeight(_ sp: DashScreenProfile, _ m: DashScaleMetrics, _ workH: Double) -> Double {
-    if sp.id == "4.3inch" { return 27.0 }
+    // The 4.3" footer occupies gaps in the native strip below fwWorkBottom.
+    if sp.id == "4.3inch" { return 0.0 }
     if sp.id == "5inch" { return 78.0 }
-    return dClamp(workH * 0.088, mHy(m, 32.0), mHy(m, 42.0))
+    return dClamp(workH * 0.123, mHy(m, 40.0), mHy(m, 60.0))
 }
 
 private func fwPopupEdge(_ sp: DashScreenProfile, _ right: Double) -> Double {
     return sp.id == "5inch" ? dMin(608.0, right) : right
 }
 
-// Cards shorten a wing, never move the instrument. Respect asymmetric phone
-// insets and the logical (pre-transform) ZEEHO width in the overlay.
-private func fwAxis(_ sp: DashScreenProfile, _ width: Double) -> Double {
-    return sp.leftInset + width * 0.5
+// Use the unobstructed upper span for the dial and both light passes.
+// A lower card only constrains the readouts. No card keeps the logical
+// canvas width, including ZEEHO's pre-transform coordinates.
+private func fwInstrumentWidth(_ sp: DashScreenProfile, _ width: Double) -> Double {
+    if let card = sp.floatingKeepout {
+        if sp.floatingAnchor == KeepoutAnchor.topRight { return card.minX - sp.leftInset }
+        if sp.floatingAnchor == KeepoutAnchor.topLeft { return sp.leftInset + width - card.maxX }
+    }
+    return width
 }
 
-private func fwDialRoom(_ sp: DashScreenProfile, _ mid: Double, _ gutter: Double) -> Double {
-    var half = dMin(mid - sp.leftInset, sp.width - sp.rightInset - mid) - gutter
-    if let card = sp.floatingKeepout {
-        if sp.floatingAnchor == KeepoutAnchor.topRight { half = dMin(half, card.minX - mid) }
-        if sp.floatingAnchor == KeepoutAnchor.topLeft { half = dMin(half, mid - card.maxX) }
+private func fwAxis(_ sp: DashScreenProfile, _ width: Double) -> Double {
+    let half = fwInstrumentWidth(sp, width) * 0.5
+    return sp.leftInset + (sp.floatingAnchor == KeepoutAnchor.topLeft ? width - half : half)
+}
+
+// The two rendering passes must use identical bounds. Reserve the readouts
+// and native footer first, then give the remaining height to the instrument.
+private struct MiSportDial {
+    let y: Double
+    let scale: Double
+    let waveScale: Double
+    let row: Double
+    let unit: Double
+    let waveBottom: Double
+}
+
+private func fwDial(_ sp: DashScreenProfile, _ width: Double, _ top: Double, _ bottom: Double) -> MiSportDial {
+    let span = fwInstrumentWidth(sp, width)
+    let h = bottom - top
+    let unit = dMin(span / 348.0, h / 207.0)
+    let row = bottom - 30.0 * unit
+    // Leave room above the readouts for the gear, and outside each
+    // 208-unit arc for the outward travelling wave.
+    var floor = bottom - 51.0 * unit
+    if sp.floatingAnchor == KeepoutAnchor.bottomRight || sp.floatingAnchor == KeepoutAnchor.bottomLeft {
+        if let card = sp.floatingKeepout { floor = dMin(floor, card.minY - 2.0 * unit) }
     }
-    return dMax(64.0, half)
+    // Inset the dial inside the LED field without changing the pitch or
+    // the extent of the wave when the arc tips move away from the edges.
+    let field = dMax(0.1, dMin(span / 592.0, (floor - top - 12.0 * unit) / 245.0))
+    return MiSportDial(y: (floor + top) * 0.5, scale: 0.94 * field, waveScale: field,
+        row: row, unit: unit, waveBottom: floor)
 }
 
 private let fwHighOutput = 0.72
@@ -87,7 +118,6 @@ private struct MiSportGearDomain {
     let horizon: DashColor
     let core: DashColor
     let scale: DashColor
-    let name: String
     let accent: DashColor
 }
 
@@ -95,7 +125,6 @@ private struct MiSportStyle {
     let horizonGlow: DashColor
     let coreColor: DashColor
     let scaleColor: DashColor
-    let modeName: String
     let fire: Double
     let accentColor: DashColor
     let shiftRaw: Double
@@ -151,30 +180,30 @@ private func fwDrawWideText(
 private func fwResolveGearDomain(_ label: String) -> MiSportGearDomain {
     if label == "D" || label == "N" || label == "1" || label == "2" {
         return MiSportGearDomain(horizon: rgba(28.0, 104.0, 200.0), core: rgba(212.0, 236.0, 255.0),
-            scale: rgba(98.0, 180.0, 255.0), name: "舒适", accent: rgba(58.0, 156.0, 255.0))
+            scale: rgba(98.0, 180.0, 255.0), accent: rgba(58.0, 156.0, 255.0))
     }
     if label == "A" {
         return MiSportGearDomain(horizon: rgba(46.0, 136.0, 200.0), core: rgba(220.0, 244.0, 255.0),
-            scale: rgba(132.0, 212.0, 255.0), name: "助力", accent: rgba(100.0, 198.0, 255.0))
+            scale: rgba(132.0, 212.0, 255.0), accent: rgba(100.0, 198.0, 255.0))
     }
     if label == "E" {
         return MiSportGearDomain(horizon: rgba(18.0, 154.0, 110.0), core: rgba(200.0, 255.0, 232.0),
-            scale: rgba(60.0, 232.0, 166.0), name: "经济", accent: kineticEmerald)
+            scale: rgba(60.0, 232.0, 166.0), accent: kineticEmerald)
     }
     if label == "X1" {
         return MiSportGearDomain(horizon: rgba(184.0, 24.0, 38.0), core: rgba(255.0, 210.0, 213.0),
-            scale: rgba(255.0, 70.0, 80.0), name: "大师模式", accent: trackCrimson)
+            scale: rgba(255.0, 70.0, 80.0), accent: trackCrimson)
     }
     if label == "X2" {
         return MiSportGearDomain(horizon: rgba(200.0, 30.0, 46.0), core: rgba(255.0, 232.0, 120.0),
-            scale: rgba(255.0, 94.0, 66.0), name: "赛道模式", accent: rgba(255.0, 42.0, 60.0))
+            scale: rgba(255.0, 94.0, 66.0), accent: rgba(255.0, 42.0, 60.0))
     }
     if label == "R" {
         return MiSportGearDomain(horizon: rgba(184.0, 116.0, 16.0), core: rgba(255.0, 230.0, 176.0),
-            scale: rgba(255.0, 184.0, 69.0), name: "倒挡", accent: rgba(245.0, 166.0, 35.0))
+            scale: rgba(255.0, 184.0, 69.0), accent: rgba(245.0, 166.0, 35.0))
     }
     return MiSportGearDomain(horizon: rgba(200.0, 155.0, 8.0), core: ultraGoldCore,
-        scale: rgba(255.0, 217.0, 46.0), name: label == "S" ? "运动" : "", accent: ultraYellow)
+        scale: rgba(255.0, 217.0, 46.0), accent: ultraYellow)
 }
 
 private func fwResolveStyle(ctx: DashThemeContext) -> MiSportStyle {
@@ -236,7 +265,7 @@ private func fwResolveStyle(ctx: DashThemeContext) -> MiSportStyle {
     let high = ctx.signals.hasPower && !regen && !low && !isNavigationSessionActive(ctx.s.navigation) && navEase < 0.08 && outF >= fwHighOutput
     let hpDotMix = high ? smoothstep((outF - fwHighOutput) / 0.24) * (1.0 - nitroMix) : 0.0
     return MiSportStyle(horizonGlow: horizon, coreColor: core, scaleColor: scale,
-        modeName: gear ? current.name : "", fire: fire, accentColor: accent,
+        fire: fire, accentColor: accent,
         shiftRaw: progress, shiftDir: ctx.fx.gearShiftDirection, modeColor: low ? accent : current.accent,
         isLowSoc: low, isRegen: regen, hpDotMix: hpDotMix, dotMix: hpDotMix + nitroMix, lowPulse: pulse)
 }
@@ -362,15 +391,6 @@ private func fwArcTip(_ c: DashCanvas, _ cx: Double, _ r: Double, _ deg: Double,
     c.drawLine(x1: -x - half, y1: y, x2: -x + half, y2: y, color: color, width: width, cap: DashLineCap.butt)
 }
 
-private func fwFullScale(_ w: Double, _ h: Double) -> Double {
-    return dMin(h / 380.0, w / 1040.0)
-}
-
-// Keep both data wings outside the optical tips, including on narrow phones.
-private func fwWingEdge(_ w: Double, _ sc: Double) -> Double {
-    return dMin(412.0 * sc, w * 0.5 - 180.0 * sc)
-}
-
 // A narrow optical waist and a fine horizon ray. The two elliptical
 // gradients fade to zero on their own, without a clipped triangular fan.
 private func fwWingPair(_ c: DashCanvas, _ v: Double, _ tip: Double, _ sc: Double,
@@ -422,12 +442,11 @@ private func fwCrescents(_ v: Double, _ r: Double) -> DashPath {
 }
 
 private let fwLargeGlow = fwCrescents(208.0, 320.0)
-private let fwSmallGlow = fwCrescents(148.0, 238.0)
 
 private func fwInnerGlow(_ c: DashCanvas, _ v: Double, _ r: Double, _ tint: DashColor, _ opacity: Double) {
     if opacity < 0.004 { return }
     c.save()
-    c.clipPath(path: v > 150.0 ? fwLargeGlow : fwSmallGlow, evenOdd: false)
+    c.clipPath(path: fwLargeGlow, evenOdd: false)
     let depth = v * 0.37
     c.scale(sx: depth, sy: r * 0.382)
     let stops = [withAlpha(tint, opacity), withAlpha(tint, opacity * 0.45),
@@ -457,19 +476,17 @@ private func fwTickGrid(_ inner: Double, _ interval: Int) -> DashPath {
 
 private let fwTen = fwTickGrid(132.0, 10)
 private let fwFive = fwTickGrid(132.0, 5)
-private let fwSmallTen = fwTickGrid(102.0, 10)
-private let fwSmallFive = fwTickGrid(102.0, 5)
 
-private func fwDrawScale(_ c: DashCanvas, _ speed: Double, _ low: Bool, _ large: Bool,
+private func fwDrawScale(_ c: DashCanvas, _ speed: Double, _ low: Bool,
                          _ sc: Double, _ ink: DashColor, _ a: Double) {
     let step = low ? 5 : 10
     let pitch = low ? 14.8 : 7.4
     let base = floorInt(speed / toDouble(step)) * step
     let offset = (speed - toDouble(base)) * pitch
-    let grid = large ? (low ? fwFive : fwTen) : (low ? fwSmallFive : fwSmallTen)
+    let grid = low ? fwFive : fwTen
     let clear = withAlpha(ink, 0.0)
     let bright = withAlpha(ink, a)
-    let span = large ? 104.0 : 85.0
+    let span = 104.0
     c.save()
     c.translate(dx: 0.0, dy: offset)
     c.clipStrokedPath(path: grid, lineWidth: dMax(1.1 / sc, 1.75), cap: DashLineCap.butt, join: DashLineJoin.miter)
@@ -478,8 +495,8 @@ private func fwDrawScale(_ c: DashCanvas, _ speed: Double, _ low: Bool, _ large:
         colors: [clear, bright, bright, clear], locations: [0.0, 0.16, 0.84, 1.0])
     c.restore()
 
-    let inner = large ? 127.0 : 97.0
-    let edge = large ? 206.5 : 146.5
+    let inner = 127.0
+    let edge = 206.5
     let rod = DashPath()
     rod.moveTo(inner, 0.0)
     rod.lineTo(edge, 0.0)
@@ -488,7 +505,6 @@ private func fwDrawScale(_ c: DashCanvas, _ speed: Double, _ low: Bool, _ large:
     let lw = dMax(1.8 / sc, 3.0)
     c.strokePath(path: rod, color: withAlpha(whiteCore, 0.24 * a), lineWidth: lw * 2.2, cap: DashLineCap.butt, join: DashLineJoin.miter)
     c.strokePath(path: rod, color: withAlpha(whiteCore, 0.98 * a), lineWidth: lw, cap: DashLineCap.butt, join: DashLineJoin.miter)
-    if !large { return }
     let number = lightenColor(ink, 0.20)
     for j in 0...3 {
         let k = base + (j - 1) * step
@@ -514,37 +530,44 @@ private func fwDrawScale(_ c: DashCanvas, _ speed: Double, _ low: Bool, _ large:
     }
 }
 
-// Unitless lattice coefficients for a single quadrant. No screen dimensions,
-// keepouts or paths are cached. The ordinate affects phase, never column position.
-// 9.6 pitches between fronts fit inside the ~13-pitch wing. The next
-// crest therefore rises behind the previous one before it reaches the edge.
+// Unitless coefficients for a quadrant. A taller dial leaves narrower wings,
+// so use more rows and a shorter distance between crests on those screens.
+// Only phase and light falloff follow the rim. The LEDs stay on a square grid.
 private struct MiSportCell {
     let x: Double
     let angle: Double
     let aperture: Double
-    let text: Double
 }
 
-private func fwLattice() -> [[MiSportCell]] {
+private func fwLattice(_ narrow: Bool) -> [[MiSportCell]] {
     var result: [[MiSportCell]] = []
-    for j in 0..<9 {
+    let rows = narrow ? 12 : 11
+    let first = narrow ? 16 : 9
+    let last = narrow ? 26 : 20
+    let center = narrow ? 9.8 : 0.0
+    let rim = narrow ? 28.6 : 9.1
+    let period = narrow ? 5.2 : 7.5
+    for j in 0..<rows {
         var row: [MiSportCell] = []
         let y = (toDouble(j) + 0.5) * 0.96
-        for i in 9..<22 {
+        for i in first..<last {
             let x = toDouble(i) + 0.5
-            let sq = x * x + y * y
-            var dist = x
+            let dx = x + center
+            let sq = dx * dx + y * y
+            var dist = dx
             for _ in 0..<5 { dist = 0.5 * (dist + sq / dist) }
-            let aperture = smoothstep((dist - 9.1) * 0.36) * smoothstep((22.0 - x) * 0.30)
-            row.append(MiSportCell(x: x, angle: (dist - 11.9) * 2.0 * DASH_PI / 9.6,
-                aperture: aperture, text: smoothstep((x - 10.45) * 0.26)))
+            let feather = smoothstep((dist - rim) * (narrow ? 0.55 : 0.36))
+            let edge = smoothstep((toDouble(last) - x) * (narrow ? 0.49 : 0.36))
+            let angle = (dist - rim - (narrow ? 2.3 : 2.8)) * 2.0 * DASH_PI / period
+            row.append(MiSportCell(x: x, angle: angle, aperture: feather * edge))
         }
         result.append(row)
     }
     return result
 }
 
-private let fwCells = fwLattice()
+private let fwTallCells = fwLattice(true)
+private let fwWideCells = fwLattice(false)
 
 // Work in square LED pitches. Four reflected cells share one continuous
 // wave sample. Apply the aperture before colour selection in both passes.
@@ -555,73 +578,47 @@ private func fwDrawLEDWave(
     _ top: Double, _ bottom: Double, _ sc: Double, _ mix: Double, _ glow: DashColor, _ phase: Double
 ) {
     if mix <= 0.0019 || bottom - top < 32.0 || width < 64.0 { return }
-    // Keep the pitch tied to the dial, not the width of a floating card.
-    // Draw a left-hand card in mirrored coordinates to share the cutoff.
-    var span = dMin(cy - top, bottom - cy)
-    let dock = sp.floatingKeepout != nil
-    let step = dock ? dMin(width / 44.0, sc * 22.4) : width / 44.0
-    var edge = 25.0
-    var sign = 1.0
-    if let card = sp.floatingKeepout {
-        if sp.floatingAnchor == KeepoutAnchor.bottomRight || sp.floatingAnchor == KeepoutAnchor.bottomLeft {
-            span = dMin(span, card.minY - cy)
-        } else if sp.floatingAnchor == KeepoutAnchor.topLeft {
-            sign = -1.0
-            edge = (cx - card.maxX) / step
-        } else {
-            edge = (card.minX - cx) / step
-        }
-    }
+    let spanW = fwInstrumentWidth(sp, width)
+    let span = dMin(cy - top, bottom - cy)
+    let reach = spanW * 0.5
+    let narrow = reach < 334.0 * sc
+    let grid = narrow ? fwTallCells : fwWideCells
+    let step = narrow ? reach / 26.0 : dMin(reach / 20.0, (reach - 212.0 * sc) / 11.0)
     if span < 2.0 || step < 1.0 { return }
-    let height = dMin(9.3, span / step)
+    let inset = narrow ? 0.0 : reach / step - 20.0
+    let height = dMin(narrow ? 12.3 : 11.3, span / step)
     let rows = floorInt(height + 0.5)
-    // In a short wing the crest can travel behind the card. Keep an amber
-    // shoulder on the visible side, fading it out before the reserved edge.
-    let shoulder = 0.43 * smoothstep((19.0 - edge) / 4.0)
-    let fadeStart = shoulder > 0.0 ? 0.0 : edge - 2.8
+    let gain = narrow ? 0.252 : 0.205
     let front = phase + 0.32 * (1.0 - dCos(phase))
     let batches = [DashPath(), DashPath(), DashPath(), DashPath(), DashPath(), DashPath(), DashPath(), DashPath()]
     for j in 0..<rows {
         let y = toDouble(j) + 0.5
         let taper = smoothstep((height - y + 0.12) * 0.59)
-        // A soft two-axis well over the side readouts. In dock mode the
-        // feather ends before the telemetry deck, including a lower card.
-        let shade = dock ? 0.0 : 0.76 * (1.0 - smoothstep((y * step / sc - 63.0) / 70.0))
-        for cell in fwCells[j] {
-            let x = cell.x
-            let env = taper * cell.aperture * (1.0 - shade * cell.text)
+        for cell in grid[j] {
+            let x = cell.x + inset
+            let env = taper * cell.aperture
             let e = env * (0.61 + 0.39 * dCos(cell.angle - front))
             // Reserve the platinum tier for the innermost 1–2 columns.
             let bin = batches[floorInt(e * 7.48)]
             // Radius follows the unquantized signal throughout all eight
             // colour bands, including the transition into the white tip.
-            let r = 0.055 + e * 0.157
+            let r = 0.054 + e * gain
             let size = r + r
             let lx = -x - r
             let ty = -y - r
             let by = y - r
             bin.addRoundedRect(DashRect(x: lx, y: ty, width: size, height: size), r)
             bin.addRoundedRect(DashRect(x: lx, y: by, width: size, height: size), r)
-            if x < fadeStart {
-                let rx = x - r
-                bin.addRoundedRect(DashRect(x: rx, y: ty, width: size, height: size), r)
-                bin.addRoundedRect(DashRect(x: rx, y: by, width: size, height: size), r)
-            } else if x < edge - 0.3 {
-                let feather = smoothstep((edge - x) / (2.8 - 1.9 * shoulder))
-                let light = (e + shoulder * (env - e)) * feather
-                let soft = batches[floorInt(light * 7.48)]
-                let rad = 0.055 + light * 0.157
-                let d = rad + rad
-                soft.addRoundedRect(DashRect(x: x - rad, y: -y - rad, width: d, height: d), rad)
-                soft.addRoundedRect(DashRect(x: x - rad, y: y - rad, width: d, height: d), rad)
-            }
+            let rx = x - r
+            bin.addRoundedRect(DashRect(x: rx, y: ty, width: size, height: size), r)
+            bin.addRoundedRect(DashRect(x: rx, y: by, width: size, height: size), r)
         }
     }
 
     c.save()
-    c.clipRect(rect: DashRect(x: cx - width * 0.5, y: top, width: width, height: bottom - top))
+    c.clipRect(rect: DashRect(x: cx - spanW * 0.5, y: top, width: spanW, height: bottom - top))
     c.translate(dx: cx, dy: cy)
-    c.scale(sx: sign * step, sy: step)
+    c.scale(sx: step, sy: step)
     // Compensate source-over attenuation during a two-pass handoff.
     let a = mix * (1.0 + 0.46 * (1.0 - mix))
     let orange = rgba(255.0, 112.0, 4.0)
@@ -652,12 +649,14 @@ private func fwDrawLEDWave(
 }
 
 private func fwDrawScrollingSpeedBrackets(
-    canvas: DashCanvas, ctx: DashThemeContext, midX: Double, midY: Double, sc: Double,
-    speedVal: Double, style: MiSportStyle, limit: Double, dotTop: Double, dotBottom: Double,
-    alpha: Double, showNumbers: Bool
+    canvas: DashCanvas, ctx: DashThemeContext, midX: Double, dial: MiSportDial,
+    speedVal: Double, style: MiSportStyle, limit: Double, dotTop: Double,
+    alpha: Double
 ) {
-    let v = showNumbers ? 208.0 : 148.0
-    let r = showNumbers ? 320.0 : 238.0
+    let midY = dial.y
+    let sc = dial.scale
+    let v = 208.0
+    let r = 320.0
     let cx = r - v
     let outF = fwLoad(ctx, true)
     let regF = fwLoad(ctx, false)
@@ -675,7 +674,7 @@ private func fwDrawScrollingSpeedBrackets(
         let sp = ctx.screen
         let phase = ctx.fx.ambientPhase * 2.0 * DASH_PI
         fwDrawLEDWave(canvas, sp, midX, midY, sp.width - sp.leftInset - sp.rightInset,
-            dotTop, dotBottom, sc, style.hpDotMix, rgba(255.0, 181.0, 20.0), phase)
+            dotTop, dial.waveBottom, dial.waveScale, style.hpDotMix, rgba(255.0, 181.0, 20.0), phase)
     }
     canvas.translate(dx: midX, dy: midY)
     canvas.scale(sx: sc, sy: sc)
@@ -704,15 +703,11 @@ private func fwDrawScrollingSpeedBrackets(
         fwArcTip(canvas, cx, r, down ? start : end, 4.8, whiteCore, dMax(1.1 / sc, 1.4))
     }
     if peak > 0.0 { fwArcTip(canvas, cx, r, peak * 22.5, 5.5, whiteCore, dMax(1.0 / sc, 1.2)) }
-    fwDrawScale(canvas, speedVal, ctx.s.maxScaleKmh <= 35.0, showNumbers, sc, style.scaleColor, alpha * (1.0 - 0.45 * style.dotMix))
+    fwDrawScale(canvas, speedVal, ctx.s.maxScaleKmh <= 35.0, sc, style.scaleColor, alpha * (1.0 - 0.45 * style.dotMix))
     canvas.restore()
 }
 
-private func fwBracketScale(_ height: Double, _ half: Double, _ u: Double) -> Double {
-    let limit = height >= 150.0 ? height * 0.5 - 23.0 : height * 0.425
-    return dClamp(dMin(limit / 122.5, (half - 3.0 * u) / 274.0), 0.36, 1.35)
-}
-
+// The compact navigation panel has no power arcs and keeps its tracks.
 private func fwLineHeight(_ ctx: DashThemeContext) -> Double {
     return dClamp(mHy(ctx.metrics, 4.2), 3.2, 4.2)
 }
@@ -744,21 +739,24 @@ private func fwEnergyLine(_ c: DashCanvas, _ x: Double, _ y: Double, _ w: Double
     }
 }
 
+// On the navigation panel the zero marker is fixed. Regeneration grows
+// to the left, while drive power and its peak marker move to the right.
 private func fwDrawUltraPowerBar(canvas: DashCanvas, x: Double, midY: Double, w: Double, h: Double,
-                                 sc: Double, ctx: DashThemeContext, alpha: Double, rightwardDrive: Bool) {
+                                 sc: Double, ctx: DashThemeContext, alpha: Double) {
     let a = dClamp(alpha, 0.0, 1.0)
-    let z = x + w * (rightwardDrive ? 0.34 : 0.66)
+    let regenWidth = w * 0.34
+    let z = x + regenWidth
     let outF = fwLoad(ctx, true)
     let regF = fwLoad(ctx, false)
     let peak = fwHold(ctx, outF)
-    let reach = w * (rightwardDrive ? 0.66 : -0.66)
+    let reach = w * 0.66
     fwTrack(canvas, x, midY, w, h, a)
     if outF > 0.0 {
         let fire = smoothstep(dClamp((outF - 0.78) / 0.22, 0.0, 1.0))
         let hot = mixColor(ultraYellow, trackCrimson, fire)
         fwFilament(canvas, z, z + reach * outF, midY, h, whiteCore, ultraYellow, hot, a)
     } else if regF > 0.0 {
-        let end = z + w * 0.34 * (rightwardDrive ? -regF : regF)
+        let end = z - regenWidth * regF
         fwFilament(canvas, z, end, midY, h, rgba(200.0, 255.0, 232.0), kineticEmerald, kineticEmerald, a)
     }
     if peak > 0.0 {
@@ -812,107 +810,267 @@ private func fwDrawGearGlyphText(
     )
 }
 
+private func fwWeatherPath(_ kind: String) -> DashPath {
+    let p = DashPath()
+    if kind == "晴" {
+        p.addRoundedRect(DashRect(x: -4.3, y: -4.3, width: 8.6, height: 8.6), 4.3)
+        for i in 0..<8 {
+            let a = toDouble(i) * DASH_PI / 4.0
+            p.moveTo(7.4 * dCos(a), 7.4 * dSin(a))
+            p.lineTo(10.0 * dCos(a), 10.0 * dSin(a))
+        }
+    } else if kind == "风" {
+        p.moveTo(-9.5, -2.0)
+        p.lineTo(2.0, -2.0)
+        p.quadTo(11.0, -2.0, 7.0, -7.0)
+        p.quadTo(4.0, -10.0, 2.0, -6.4)
+        p.moveTo(-7.0, 2.5)
+        p.lineTo(4.0, 2.5)
+        p.quadTo(11.0, 2.5, 7.0, 7.0)
+        p.quadTo(5.0, 9.0, 3.0, 7.0)
+    } else if kind == "气温" {
+        p.moveTo(-2.5, 1.5)
+        p.lineTo(-2.5, -6.5)
+        p.quadTo(-2.5, -11.0, 1.2, -9.0)
+        p.quadTo(2.5, -8.2, 2.5, -6.5)
+        p.lineTo(2.5, 1.5)
+        p.quadTo(8.0, 9.5, 0.0, 9.5)
+        p.quadTo(-8.0, 9.5, -2.5, 1.5)
+        p.close()
+        p.moveTo(0.0, -2.0)
+        p.lineTo(0.0, 5.5)
+    } else {
+        let base = (kind == "阴" || kind == "多云") ? 5.5 : 1.5
+        p.moveTo(-5.8, base)
+        p.quadTo(-12.0, base - 0.2, -9.0, base - 5.0)
+        p.quadTo(-7.8, base - 7.0, -5.2, base - 6.2)
+        p.quadTo(-2.5, base - 13.8, 3.0, base - 10.0)
+        p.quadTo(5.0, base - 8.6, 5.1, base - 6.3)
+        p.quadTo(10.0, base - 6.5, 10.0, base - 2.8)
+        p.quadTo(9.8, base, 6.1, base)
+        p.close()
+        if kind == "多云" {
+            p.moveTo(1.6, -6.8)
+            p.quadTo(6.0, -12.5, 9.5, -3.6)
+            p.moveTo(5.2, -10.0)
+            p.lineTo(5.2, -11.3)
+            p.moveTo(9.1, -8.4)
+            p.lineTo(10.2, -9.4)
+        } else if kind == "雷" {
+            p.moveTo(1.7, 3.2)
+            p.lineTo(-2.5, 6.8)
+            p.lineTo(1.1, 6.8)
+            p.lineTo(-1.8, 10.2)
+        } else if kind == "雪" {
+            for i in 0..<3 {
+                let a = DASH_PI * (0.5 + toDouble(i) / 3.0)
+                p.moveTo(-3.4 * dCos(a), 7.0 - 3.4 * dSin(a))
+                p.lineTo(3.4 * dCos(a), 7.0 + 3.4 * dSin(a))
+            }
+        } else if kind == "雨" {
+            for i in 0..<3 {
+                let x = -4.5 + 5.0 * toDouble(i)
+                p.moveTo(x, 4.5)
+                p.lineTo(x - 2.0, 8.8)
+            }
+        } else if kind == "雾" {
+            p.moveTo(-7.8, 5.0)
+            p.lineTo(5.3, 5.0)
+            p.moveTo(-4.7, 9.0)
+            p.lineTo(8.3, 9.0)
+        }
+    }
+    return p
+}
+
+// Build each 24-unit outline once. Precipitation takes priority in compound
+// conditions such as 雷阵雨 and 雨夹雪.
+private let fwThunder = fwWeatherPath("雷")
+private let fwSnow = fwWeatherPath("雪")
+private let fwRain = fwWeatherPath("雨")
+private let fwHaze = fwWeatherPath("雾")
+private let fwPartlyCloudy = fwWeatherPath("多云")
+private let fwCloud = fwWeatherPath("阴")
+private let fwSun = fwWeatherPath("晴")
+private let fwWind = fwWeatherPath("风")
+private let fwThermometer = fwWeatherPath("气温")
+
+private func fwWeatherIcon(_ text: String) -> DashPath {
+    if text.contains("雷") {
+        return fwThunder
+    }
+    if text.contains("雪") || text.contains("冰雹") || text.contains("冰粒") {
+        return fwSnow
+    }
+    if text.contains("雨") {
+        return fwRain
+    }
+    if text.contains("雾") || text.contains("霾") || text.contains("沙") || text.contains("尘") {
+        return fwHaze
+    }
+    if text.contains("多云") || text.contains("少云") || text.contains("晴间云") {
+        return fwPartlyCloudy
+    }
+    if text.contains("阴") || text.contains("云") {
+        return fwCloud
+    }
+    if text.contains("晴") {
+        return fwSun
+    }
+    if text.contains("风") || text.contains("飓") || text.contains("龙卷") {
+        return fwWind
+    }
+    return fwThermometer
+}
+
+// Use only vector strokes so the optical weight is independent of the device font.
+private func fwWeather(_ c: DashCanvas, _ ctx: DashThemeContext, _ edge: Double,
+                       _ y: Double, _ size: Double, _ room: Double, _ right: Bool) {
+    let w = ctx.s.weather
+    var degrees = w.conditionText.isEmpty ? "—°" : ""
+    if let temp = w.temperatureC { degrees = "\(roundInt(temp))°C" }
+    let units = 1.28 + 0.69 * toDouble(strLen(degrees))
+    let pt = dMin(size, room / units)
+    if pt < 8.0 { return }
+    var x = right ? edge - units * pt : edge
+    if ctx.screen.id == "4.3inch" { x = edge + (room - units * pt) * 0.5 }
+    let tint = w.hasData ? (w.conditionText.contains("晴") ? ultraYellow : rgba(164.0, 216.0, 255.0)) : titanium
+    c.save()
+    c.translate(dx: x + pt * 0.55, dy: y)
+    c.scale(sx: pt / 18.0, sy: pt / 18.0)
+    c.strokePath(path: fwWeatherIcon(w.conditionText), color: tint, lineWidth: 2.15,
+                 cap: DashLineCap.round, join: DashLineJoin.round)
+    c.restore()
+    if !degrees.isEmpty {
+        c.drawText(text: degrees, x: right ? edge : x + 1.33 * pt, y: y, size: pt,
+            weight: DashFontWeight.bold, color: w.hasData ? whiteCore : titanium,
+            align: right ? DashTextAlign.right : DashTextAlign.left, monoDigits: true)
+    }
+}
+
+// Keep charge and voltage together. Missing BLE values do not imply zero.
+private func fwBatteryStack(_ c: DashCanvas, _ ctx: DashThemeContext, _ st: MiSportStyle,
+                            _ mid: Double, _ row: Double, _ unit: Double) {
+    let voltage = ctx.battery.voltageText
+    if let pct = ctx.battery.percent {
+        let tint = st.isLowSoc ? rgba(255.0, 76.0, 70.0, st.lowPulse) : kineticEmerald
+        let y = row - (voltage == nil ? 0.0 : 11.0 * unit)
+        let pt = (pct >= 100 ? 20.0 : 22.0) * unit
+        let s = pt * 0.05
+        let x = mid - pt * (1.22 + 0.33 * toDouble(strLen(ctx.battery.percentText) - 1))
+        let frame = DashPath()
+        frame.addRoundedRect(DashRect(x: x, y: y - 6.3 * s, width: 21.0 * s, height: 12.6 * s), 2.6 * s)
+        frame.moveTo(x + 24.0 * s, y - 1.8 * s)
+        frame.lineTo(x + 24.0 * s, y + 1.8 * s)
+        c.strokePath(path: frame, color: tint, lineWidth: dMax(1.25, 1.8 * s), cap: DashLineCap.round, join: DashLineJoin.round)
+        if pct > 0 {
+            c.fillRect(rect: DashRect(x: x + 2.5 * s, y: y - 3.8 * s,
+                width: dMax(1.0, 16.0 * s * ctx.fx.batFrac), height: 7.6 * s), color: tint)
+        }
+        c.drawText(text: ctx.battery.percentText, x: x + 1.55 * pt, y: y, size: pt,
+            weight: DashFontWeight.heavy, color: st.isLowSoc ? tint : whiteCore, align: DashTextAlign.left, monoDigits: true)
+    }
+    if let volts = voltage {
+        c.drawText(text: volts, x: mid, y: row + (ctx.battery.percent == nil ? 0.0 : 14.0 * unit),
+            size: 19.0 * unit, weight: DashFontWeight.bold, color: titanium, align: DashTextAlign.center, monoDigits: true)
+    }
+}
+
+private func fwRange(_ c: DashCanvas, _ km: Double, _ x: Double, _ y: Double, _ size: Double, _ room: Double) {
+    let value = "\(roundInt(dMax(0.0, km)))"
+    let digits = 0.69 * toDouble(strLen(value))
+    let pt = dMin(size, room / (2.54 + digits))
+    let pin = DashPath()
+    pin.moveTo(x + 0.40 * pt, y + 0.50 * pt)
+    pin.quadTo(x, y + 0.10 * pt, x, y - 0.11 * pt)
+    pin.quadTo(x, y - 0.50 * pt, x + 0.40 * pt, y - 0.50 * pt)
+    pin.quadTo(x + 0.80 * pt, y - 0.50 * pt, x + 0.80 * pt, y - 0.11 * pt)
+    pin.quadTo(x + 0.80 * pt, y + 0.10 * pt, x + 0.40 * pt, y + 0.50 * pt)
+    pin.close()
+    c.strokePath(path: pin, color: titanium, lineWidth: dMax(1.35, pt * 0.09), cap: DashLineCap.round, join: DashLineJoin.round)
+    c.fillCircle(cx: x + 0.40 * pt, cy: y - 0.11 * pt, radius: 0.12 * pt, color: titanium)
+    c.drawText(text: value, x: x + 1.12 * pt, y: y, size: pt, weight: DashFontWeight.heavy,
+        color: whiteCore, align: DashTextAlign.left, monoDigits: true)
+    c.drawText(text: "km", x: x + (1.19 + digits) * pt, y: y + 0.11 * pt,
+        size: 0.69 * pt, weight: DashFontWeight.bold, color: titanium, align: DashTextAlign.left)
+}
+
+private func fwTrip(_ c: DashCanvas, _ ctx: DashThemeContext, _ x: Double,
+                    _ y: Double, _ size: Double, _ room: Double) {
+    let value = fmt1(dMax(0.0, ctx.s.displayedTripDistanceKm))
+    let pt = dMin(size, room / (2.85 + 0.70 * toDouble(strLen(value))))
+    let r = pt * 0.5
+    let road = DashPath()
+    road.moveTo(x + r * 0.12, y + r * 0.82)
+    road.lineTo(x + r * 0.59, y - r * 0.82)
+    road.moveTo(x + r * 1.88, y + r * 0.82)
+    road.lineTo(x + r * 1.41, y - r * 0.82)
+    road.moveTo(x + r, y - r * 0.72)
+    road.lineTo(x + r, y - r * 0.32)
+    road.moveTo(x + r, y + r * 0.27)
+    road.lineTo(x + r, y + r * 0.77)
+    c.strokePath(path: road, color: titanium, lineWidth: dMax(1.4, r * 0.18), cap: DashLineCap.round, join: DashLineJoin.round)
+    let left = x + 1.37 * pt
+    c.drawText(text: value, x: left, y: y, size: pt, weight: DashFontWeight.heavy,
+               color: whiteCore, align: DashTextAlign.left, monoDigits: true)
+    c.drawText(text: "km", x: left + (0.67 * toDouble(strLen(value)) - 0.16) * pt,
+               y: y + pt * 0.11, size: 0.68 * pt, weight: DashFontWeight.bold,
+               color: titanium, align: DashTextAlign.left)
+}
+
+private func fwPowerMark(_ c: DashCanvas, _ x: Double, _ y: Double, _ pt: Double, _ regen: Bool) {
+    let r = pt * 0.48
+    let p = DashPath()
+    if regen {
+        p.moveTo(x - r * 0.88, y - r * 0.33)
+        p.quadTo(x - r * 0.16, y - r * 1.38, x + r * 0.58, y - r * 0.64)
+        p.quadTo(x + r * 1.20, y + r * 0.13, x + r * 0.51, y + r * 0.67)
+        p.quadTo(x - r * 0.17, y + r * 1.20, x - r * 0.80, y + r * 0.43)
+        p.moveTo(x - r * 0.87, y - r * 0.96)
+        p.lineTo(x - r * 0.87, y - r * 0.33)
+        p.lineTo(x - r * 0.22, y - r * 0.33)
+        c.strokePath(path: p, color: kineticEmerald, lineWidth: r * 0.24, cap: DashLineCap.round, join: DashLineJoin.round)
+    } else {
+        p.moveTo(x + r * 0.42, y - r)
+        p.lineTo(x - r * 0.68, y + r * 0.12)
+        p.lineTo(x - r * 0.09, y + r * 0.12)
+        p.lineTo(x - r * 0.40, y + r)
+        p.lineTo(x + r * 0.72, y - r * 0.16)
+        p.lineTo(x + r * 0.13, y - r * 0.16)
+        p.close()
+        c.fillPath(path: p, color: ultraYellow)
+    }
+}
+
+
+// A single unit per reading. Fit against the actual digit count so a
+// five-digit regenerative value cannot collide with the trip or weather.
 private func fwDrawPowerReadoutText(
-    canvas: DashCanvas,
-    rightX: Double,
-    y: Double,
-    numSize: Double,
-    unitSize: Double,
-    ctx: DashThemeContext,
-    st: MiSportStyle,
-    alpha: Double
+    canvas: DashCanvas, rightX: Double, y: Double, numSize: Double, unitSize: Double,
+    room: Double, ctx: DashThemeContext, st: MiSportStyle, alpha: Double
 ) {
-    let a = dClamp(alpha, 0.0, 1.0)
-    // Switch number, title and unit together. Keep a single legible readout.
-    let transition = dClamp(ctx.fx.powerMix, 0.0, 1.0)
-    let pm = ctx.signals.hasPower ? a * (0.78 + transition * 0.22) : 0.0
-    let gm = ctx.signals.hasPower ? 0.0 : a * (1.0 - transition * 0.22)
-    let isHighOut = fwLoad(ctx, true) >= fwHighOutput
-
-    if pm > 0.02 {
-        let watts = ctx.s.vehiclePowerWatts ?? 0.0
-        let wInt = roundInt(watts)
-        let numStr = "\(wInt)"
-        let valCol = st.isRegen
-            ? rgba(40.0, 223.0, 152.0, pm)
-            : (isHighOut ? rgba(255.0, 246.0, 192.0, pm) : rgba(255.0, 255.0, 255.0, pm))
-        let unitCol = st.isRegen
-            ? rgba(40.0, 223.0, 152.0, 0.90 * pm)
-            : rgba(226.0, 236.0, 248.0, 0.90 * pm)
-        let unitW = unitSize * 1.15
-        canvas.drawText(text: "W", x: rightX, y: y + numSize * 0.12, size: unitSize, weight: DashFontWeight.bold, color: unitCol, align: DashTextAlign.right)
-        fwDrawWideText(
-            canvas: canvas,
-            text: numStr,
-            x: rightX - unitW,
-            y: y,
-            stretchX: 1.08,
-            size: numSize,
-            weight: DashFontWeight.heavy,
-            color: valCol,
-            align: DashTextAlign.right,
-            monoDigits: true
-        )
+    let watts = ctx.signals.hasPower
+    let value = watts ? "\(roundInt(ctx.s.vehiclePowerWatts ?? 0.0))" : fmtSigned2(ctx.s.longitudinalG)
+    let reverse = watts ? st.isRegen : ctx.s.longitudinalG < -0.04
+    let hot = watts && fwLoad(ctx, true) >= fwHighOutput
+    let color = reverse ? kineticEmerald : (hot ? rgba(255.0, 246.0, 192.0) : whiteCore)
+    let units = watts ? "W" : "G"
+    let weight = dClamp(ctx.fx.powerMix, 0.0, 1.0)
+    let a = alpha * (watts ? 0.78 + 0.22 * weight : 1.0 - 0.22 * weight)
+    let digits = 0.725 * toDouble(strLen(value))
+    let allowed = room / (digits + (watts ? 1.86 : 0.89))
+    let pt = dMin(watts ? numSize : numSize * 0.92, allowed)
+    let unit = dMin(unitSize, pt * 0.69)
+    let xx = rightX - unit * 1.18
+    if watts {
+        fwPowerMark(canvas, xx - (digits + 0.52) * pt, y, pt, reverse)
     }
-
-    if gm > 0.02 {
-        let gStr = fmtSigned2(ctx.s.longitudinalG)
-        let valCol = ctx.s.longitudinalG < -0.04
-            ? rgba(40.0, 223.0, 152.0, gm)
-            : rgba(255.0, 255.0, 255.0, gm)
-        let unitCol = rgba(210.0, 222.0, 236.0, 0.90 * gm)
-        let unitW = unitSize * 1.05
-        canvas.drawText(text: "G", x: rightX, y: y + numSize * 0.12, size: unitSize, weight: DashFontWeight.bold, color: unitCol, align: DashTextAlign.right)
-        fwDrawWideText(
-            canvas: canvas,
-            text: gStr,
-            x: rightX - unitW,
-            y: y,
-            stretchX: 1.06,
-            size: numSize * 0.92,
-            weight: DashFontWeight.heavy,
-            color: valCol,
-            align: DashTextAlign.right,
-            monoDigits: true
-        )
-    }
+    canvas.drawText(text: units, x: rightX, y: y + pt * 0.11, size: unit, weight: DashFontWeight.bold,
+        color: withAlpha(reverse ? kineticEmerald : titanium, a), align: DashTextAlign.right)
+    fwDrawWideText(canvas: canvas, text: value, x: xx, y: y, stretchX: 1.07, size: pt,
+        weight: DashFontWeight.heavy, color: withAlpha(color, a), align: DashTextAlign.right, monoDigits: true)
 }
 
-private func fwPowerTitleText(ctx: DashThemeContext, st: MiSportStyle) -> String {
-    if ctx.signals.hasPower {
-        if st.isRegen {
-            return "动能回收"
-        }
-        if fwLoad(ctx, true) >= fwHighOutput {
-            return fwLoad(ctx, true) >= 0.84 ? "巅峰输出" : "高能输出"
-        }
-        return "瞬时功率"
-    }
-    return ctx.s.longitudinalG < -0.04 ? "纵向减速" : "纵向加速"
-}
-
-private func fwPowerTitleColor(ctx: DashThemeContext, st: MiSportStyle, alpha: Double) -> DashColor {
-    if st.isRegen || (!ctx.signals.hasPower && ctx.s.longitudinalG < -0.04) {
-        return rgba(40.0, 223.0, 152.0, alpha)
-    }
-    if ctx.signals.hasPower && (fwLoad(ctx, true) >= fwHighOutput) {
-        return withAlpha(fwLoad(ctx, true) >= 0.84 ? mixColor(trackCrimson, rgba(255.0, 201.0, 68.0), st.dotMix) : ultraYellow, alpha)
-    }
-    return rgba(236.0, 242.0, 250.0, 0.92 * alpha)
-}
-
-private func fwCompactPowerLabel(ctx: DashThemeContext, st: MiSportStyle) -> String {
-    if ctx.signals.hasPower {
-        if st.isRegen {
-            return "回收"
-        }
-        if fwLoad(ctx, true) >= fwHighOutput {
-            return fwLoad(ctx, true) >= 0.84 ? "巅峰" : "高能"
-        }
-        return "功率"
-    }
-    return ctx.s.longitudinalG < -0.04 ? "减速" : "加速"
-}
 
 // ============================================================================
 // 4. Unified Lower-Right Essential Telemetry Panel (Navigation Mode)
@@ -940,7 +1098,7 @@ private func fwDrawCompactNavTelemetryPanel(
     let innerMidX = innerX + innerW * 0.5
     let h = rect.height
     // The space under the native dock is only 74 px on the 4.3" TFT.
-    // Keep three rows. TPMS stays on the regular riding screen.
+    // The small panel has a separate weather and TPMS row below the map.
     if ctx.screen.id == "4.3inch" || ctx.screen.id == "5inch" {
         let small = ctx.screen.id == "4.3inch"
         let labelSize = small ? 10.5 : 15.0
@@ -960,12 +1118,12 @@ private func fwDrawCompactNavTelemetryPanel(
                 fontSize: labelSize * 1.28, ctx: ctx, st: st, alpha: a)
         }
         let pwrY = rect.y + h * (small ? 0.531 : 0.585)
-        canvas.drawText(text: fwCompactPowerLabel(ctx: ctx, st: st), x: innerX, y: pwrY,
-            size: labelSize, weight: DashFontWeight.bold, color: fwPowerTitleColor(ctx: ctx, st: st, alpha: a), align: DashTextAlign.left)
+        let weatherW = small ? 0.0 : dMin(innerW * 0.38, 4.8 * labelSize)
+        if !small { fwWeather(canvas, ctx, innerX, pwrY, labelSize, weatherW, false) }
         fwDrawPowerReadoutText(canvas: canvas, rightX: innerRight, y: pwrY, numSize: labelSize * 1.38,
-            unitSize: labelSize, ctx: ctx, st: st, alpha: a)
+            unitSize: labelSize, room: innerW - weatherW - 2.0, ctx: ctx, st: st, alpha: a)
         fwDrawUltraPowerBar(canvas: canvas, x: innerX, midY: rect.y + h * (small ? 0.685 : 0.725),
-            w: innerW, h: fwLineHeight(ctx), sc: small ? 0.52 : 0.8, ctx: ctx, alpha: a, rightwardDrive: true)
+            w: innerW, h: fwLineHeight(ctx), sc: small ? 0.52 : 0.8, ctx: ctx, alpha: a)
         let batY = rect.y + h * (small ? 0.834 : 0.864)
         var primary = snapshotClockText(ctx.s)
         var secondary = "\(fmt1(dMax(0.0, ctx.s.displayedTripDistanceKm))) km"
@@ -1046,21 +1204,15 @@ private func fwDrawCompactNavTelemetryPanel(
     let pwrNumPt = dClamp(dMin(h * 0.110, innerW * 0.148), 13.5, 38.0 * hiScale)
     let pwrUnitPt = dClamp(pwrNumPt * 0.56, 9.5, 21.0 * hiScale)
 
-    canvas.drawText(
-        text: fwCompactPowerLabel(ctx: ctx, st: st),
-        x: innerX,
-        y: pwrRowY + pwrNumPt * 0.08,
-        size: pwrLblPt,
-        weight: DashFontWeight.bold,
-        color: fwPowerTitleColor(ctx: ctx, st: st, alpha: 0.90 * a),
-        align: DashTextAlign.left
-    )
+    let weatherW = dMin(innerW * 0.38, 5.1 * pwrLblPt)
+    fwWeather(canvas, ctx, innerX, pwrRowY, pwrLblPt, weatherW, false)
     fwDrawPowerReadoutText(
         canvas: canvas,
         rightX: innerRight,
         y: pwrRowY,
         numSize: pwrNumPt,
         unitSize: pwrUnitPt,
+        room: innerW - weatherW - 4.0,
         ctx: ctx,
         st: st,
         alpha: a
@@ -1073,8 +1225,7 @@ private func fwDrawCompactNavTelemetryPanel(
         h: fwLineHeight(ctx),
         sc: barSc,
         ctx: ctx,
-        alpha: a,
-        rightwardDrive: true
+        alpha: a
     )
 
     // 3. Vehicle Battery (SOC % + Range/Voltage + Emerald SOC Bar; GPS-only degrades cleanly to Trip + Clock)
@@ -1168,1000 +1319,387 @@ private func fwDrawCompactNavTelemetryPanel(
             drawTirePressureWidget(canvas: canvas, rect: tpRect, ctx: ctx, pal: pal, showFrame: false)
         }
     } else {
-        let src = sourceIndicator(s: ctx.s, darkStyle: true)
-        let rowY = tpTop + tpH * 0.54
-        let dotR = dMax(2.8, 3.4 * m.geomScale)
-        canvas.fillCircle(cx: innerX + dotR, cy: rowY, radius: dotR, color: withAlpha(src.color, a))
-        canvas.drawText(
-            text: src.label,
-            x: innerX + dotR * 2.0 + 6.0 * m.geomScale,
-            y: rowY,
-            size: dClamp(h * 0.064, 9.5, 16.0),
-            weight: DashFontWeight.bold,
-            color: rgba(190.0, 206.0, 224.0, 0.88 * a),
-            align: DashTextAlign.left,
-            monoDigits: true
-        )
-        canvas.drawText(
-            text: ctx.battery.percent != nil ? snapshotClockText(ctx.s) : ctx.s.compassLabel,
-            x: innerRight,
-            y: rowY,
-            size: dClamp(h * 0.064, 9.5, 16.0),
-            weight: DashFontWeight.bold,
-            color: rgba(216.0, 228.0, 242.0, 0.90 * a),
-            align: DashTextAlign.right,
-            monoDigits: true
-        )
+        canvas.drawText(text: ctx.s.compassLabel, x: innerMidX, y: tpTop + tpH * 0.50,
+            size: dClamp(h * 0.068, 10.0, 18.0), weight: DashFontWeight.bold,
+            color: pal.textSecondary, align: DashTextAlign.center)
     }
 }
 
-// ============================================================================
-// 5. Frameless Symmetrical Bottom Telemetry Bar (Cruise Mode: Clock/Source | TPMS | Source/Load)
-// ============================================================================
+// Same alert thresholds as the host's tire widget. Each wheel gets a
+// separate column so one missing sensor cannot shift the other into a lamp.
+private func fwPanelWheel(_ c: DashCanvas, _ tag: String, _ bar: Double?, _ temp: Double?,
+                          _ x: Double, _ y: Double, _ alpha: Double, _ pal: DashThemePalette) {
+    if bar == nil && temp == nil { return }
+    let p = bar ?? 2.4
+    let t = temp ?? 25.0
+    let danger = p < 1.55 || p > 3.35 || t >= 62.0
+    let warn = p < 1.85 || p > 3.10 || t >= 52.0
+    let color = danger ? pal.accentDanger : (warn ? pal.accentWarn : whiteCore)
+    let label = bar == nil ? tag : tag + " " + fmt1(p)
+    let size = dMin(14.0, 64.0 / toDouble(strLen(label)))
+    c.drawText(text: label, x: x, y: temp == nil ? y : y - 6.6, size: size,
+        weight: DashFontWeight.heavy, color: withAlpha(color, alpha), align: DashTextAlign.center, monoDigits: true)
+    if let degrees = temp {
+        let value = "\(roundInt(degrees))°C"
+        c.drawText(text: value, x: x, y: y + 7.2, size: dMin(12.0, 63.0 / toDouble(strLen(value))),
+            weight: DashFontWeight.bold, color: withAlpha(t >= 52.0 ? color : titanium, alpha),
+            align: DashTextAlign.center, monoDigits: true)
+    }
+}
 
+// 480 × 272 TFT. Below y=235 only these three windows are ours.
+// ABS and parking x=165…217, TCS x=272…295 and lights x=379…479
+// belong to the firmware, including during map transitions and Nitro.
+private func fwPanelFooter(_ c: DashCanvas, _ ctx: DashThemeContext, _ pal: DashThemePalette) {
+    let y = 253.0
+    let tires = ctx.effectiveTires
+    let showTires = hasPriorityTirePressure(ctx)
+    c.save()
+    c.clipRect(rect: DashRect(x: 8.0, y: 237.0, width: 154.0, height: 34.0))
+    c.drawText(text: snapshotClockText(ctx.s), x: 10.0, y: y, size: 16.0,
+        weight: DashFontWeight.heavy, color: pal.textPrimary, align: DashTextAlign.left, monoDigits: true)
+    if showTires {
+        fwPanelWheel(c, "F", tires.frontPressureBar, tires.frontTemperatureC, 104.0, y, ctx.fx.tireMix, pal)
+    } else {
+        let deg = iMax(0, roundInt(ctx.s.headingDegrees)) % 360
+        c.drawText(text: "\(ctx.s.compassLabel)  \(fmtDeg3(toDouble(deg)))°",
+            x: 115.0, y: y, size: 13.0, weight: DashFontWeight.bold,
+            color: pal.textSecondary, align: DashTextAlign.center, monoDigits: true)
+    }
+    c.restore()
+    if showTires {
+        c.save()
+        c.clipRect(rect: DashRect(x: 222.0, y: 237.0, width: 46.0, height: 34.0))
+        fwPanelWheel(c, "R", tires.rearPressureBar, tires.rearTemperatureC, 244.0, y, ctx.fx.tireMix, pal)
+        c.restore()
+    }
+    c.save()
+    c.clipRect(rect: DashRect(x: 302.0, y: 237.0, width: 73.0, height: 34.0))
+    fwWeather(c, ctx, 303.5, y, 16.0, 70.0, false)
+    c.restore()
+}
+
+// Keep the tires on the dial axis. Weather shares the clock side only
+// where the native cruise popup leaves no room to the right of the tires.
 private func fwDrawBottomHairlineBar(
-    canvas: DashCanvas,
-    axis: Double,
-    x: Double,
-    lineY: Double,
-    w: Double,
-    h: Double,
-    ctx: DashThemeContext,
-    pal: DashThemePalette,
-    st: MiSportStyle,
-    showClockLeft: Bool,
-    hasWallpaper: Bool
+    canvas: DashCanvas, axis: Double, x: Double, lineY: Double, w: Double, h: Double,
+    ctx: DashThemeContext, pal: DashThemePalette, hasWallpaper: Bool
 ) {
     let m = ctx.metrics
-    let midY = lineY + h * 0.50
-
-    // The divider sits above the 5" cruise popup. Keep it centred even
-    // when the clock and source have to share a shorter row below.
+    let y = lineY + h * 0.5
     if !hasWallpaper {
-        let lineW = ctx.screen.id == "5inch" ? 2.0 * (axis - x) : w
-        fwBeam(canvas, x, lineY, lineW, dMax(1.2, mLine(m, 1.2)), withAlpha(whiteCore, 0.29))
+        let anchor = ctx.screen.floatingAnchor
+        let lineX = anchor == KeepoutAnchor.topLeft ? 2.0 * axis - x - w : x
+        let lineW = anchor == KeepoutAnchor.topRight ? (axis - x) * 2.0 : x + w - lineX
+        fwBeam(canvas, lineX, lineY, lineW, dMax(1.2, mLine(m, 1.2)), withAlpha(whiteCore, 0.24))
     }
-
-    // Left: Clock (+ Weather Temp) + Status Dot on keepout screens, or Source Dot + Label on clean screens
-    let srcInfo = sourceIndicator(s: ctx.s, darkStyle: true)
-    let edgeTextSize = dClamp(mSp(m, ctx.screen.id == "5inch" ? 18.5 : 16.5), 12.0, 22.0)
-    var leftEndX = x
-    if showClockLeft {
-        let clk = snapshotClockText(ctx.s)
-        canvas.drawText(
-            text: clk,
-            x: x,
-            y: midY,
-            size: edgeTextSize,
-            weight: DashFontWeight.heavy,
-            color: pal.textPrimary,
-            align: DashTextAlign.left,
-            monoDigits: true
-        )
-        leftEndX = x + edgeTextSize * 3.25
-        if let wt = ctx.s.weather.temperatureC {
-            let wtStr = "\(roundInt(wt))°"
-            let wtSize = dClamp(mSp(m, 14.5), 11.0, 19.0)
-            canvas.drawText(
-                text: wtStr,
-                x: leftEndX + 8.0 * m.geomScale,
-                y: midY + 0.5,
-                size: wtSize,
-                weight: DashFontWeight.bold,
-                color: pal.textSecondary,
-                align: DashTextAlign.left,
-                monoDigits: true
-            )
-            leftEndX = leftEndX + 8.0 * m.geomScale + wtSize * 2.1
-        }
-        let dotR = dMax(3.0, 3.6 * m.geomScale)
-        canvas.fillCircle(cx: leftEndX + 10.0 * m.geomScale, cy: midY, radius: dotR, color: srcInfo.color)
-        leftEndX = leftEndX + 18.0 * m.geomScale
+    if h <= 0.0 { return }
+    let pt = dMin(h * 0.58, dClamp(mSp(m, 20.0), 13.0, 25.0))
+    canvas.drawText(text: snapshotClockText(ctx.s), x: x, y: y, size: pt,
+        weight: DashFontWeight.heavy, color: pal.textPrimary, align: DashTextAlign.left, monoDigits: true)
+    let weatherPt = pt * 0.96
+    let afterClock = x + 4.15 * pt
+    // Use the freed line height for the existing TPMS widget, retaining the
+    // host's pressure, temperature and warning rules.
+    let wheelHalf = mWx(m, 120.0)
+    let preferred = 1.20
+    let room = dMin(axis - afterClock, x + w - axis - mWx(m, 8.0))
+    let zoom = dMin(preferred, dMin(h * 0.78 / mSp(m, 17.5), room / wheelHalf))
+    let tireHalf = wheelHalf * zoom
+    let onLeft = x + w - axis < tireHalf + 5.2 * weatherPt
+    if onLeft {
+        fwWeather(canvas, ctx, afterClock, y, weatherPt, axis - tireHalf - afterClock, false)
     } else {
-        let dotR = dMax(3.2, 3.8 * m.geomScale)
-        canvas.fillCircle(cx: x + dotR, cy: midY, radius: dotR, color: srcInfo.color)
-        let srcSz = dClamp(mSp(m, 15.0), 11.5, 19.5)
-        canvas.drawText(
-            text: srcInfo.label,
-            x: x + dotR * 2.0 + 7.0 * m.geomScale,
-            y: midY,
-            size: srcSz,
-            weight: DashFontWeight.bold,
-            color: pal.textSecondary,
-            align: DashTextAlign.left,
-            monoDigits: true
-        )
-        leftEndX = x + dotR * 2.0 + 7.0 * m.geomScale + srcSz * 4.5
+        fwWeather(canvas, ctx, x + w, y, weatherPt, x + w - axis - tireHalf, true)
     }
-
-    // The clock and source occupy opposite ends on Ninebot screens.
-    let shortCode = ctx.s.isSimulated ? "DEMO" : (ctx.signals.hasBLEMode ? "BLE" : "GPS")
-    let source = showClockLeft ? shortCode : "\(ctx.s.compassLabel) \(fmtDeg3(ctx.s.headingDegrees))°"
-    let rightText = st.isLowSoc ? "低电预警" : source
-    let rightCol = st.isLowSoc
-        ? rgba(255.0, 69.0, 58.0, st.lowPulse)
-        : (showClockLeft ? pal.textPrimary : pal.textSecondary)
-    let rightSize = showClockLeft ? edgeTextSize : dClamp(mSp(m, 15.5), 11.5, 20.5)
-    canvas.drawText(
-        text: rightText,
-        x: x + w,
-        y: midY,
-        size: rightSize,
-        weight: DashFontWeight.heavy,
-        color: rightCol,
-        align: DashTextAlign.right,
-        monoDigits: true
-    )
-    let rightStartX = x + w - rightSize * (st.isLowSoc ? 4.2 : 3.9)
-
-    // Align TPMS with the speed. Bound the group between the clock and
-    // source label even on screens reserving space for a cruise popup.
-    let leftBound = leftEndX + 8.0 * m.geomScale
-    let rightBound = rightStartX - 8.0 * m.geomScale
-    let barMidX = dClamp(axis, leftBound + 45.0, rightBound - 45.0)
-    let symHalfSpan = dMin(barMidX - leftBound, rightBound - barMidX)
-    let totalAvailW = rightBound - leftBound
-    if hasPriorityTirePressure(ctx) && totalAvailW > 110.0 {
-        let estWheelVis = mPx(m, 6.0) + mWx(m, 5.5) + mSp(m, 13.5) * 0.96 + mSp(m, 17.5) * 2.02 + mSp(m, 13.5) * 2.52
-        let tpGap = mWx(m, 10.0)
-        let idealHalfW = dMax(estWheelVis + mWx(m, 15.0), mWx(m, 114.0))
-        let maxCenteredW = dMax(110.0, dMin(totalAvailW, symHalfSpan * 2.0))
-        let tpW = dMin(maxCenteredW, idealHalfW * 2.0 + tpGap)
-        let actualHalfW = (tpW - tpGap) * 0.5
-        let visualSpan = dMin(tpW, actualHalfW + tpGap + estWheelVis)
-        let tpX = dClamp(barMidX - visualSpan * 0.5, leftBound, rightBound - tpW)
-        let tpH = dMin(h * 0.90, mHy(m, 30.0))
-        let tpRect = DashRect(x: tpX, y: midY - tpH * 0.5, width: tpW, height: tpH)
+    if hasPriorityTirePressure(ctx) && tireHalf > 55.0 {
+        let tpH = dMin(h * 0.88 / zoom, mHy(m, 30.0))
+        let tpRect = DashRect(x: -wheelHalf, y: -tpH * 0.5, width: wheelHalf * 2.0, height: tpH)
+        canvas.save()
+        canvas.translate(dx: axis, dy: y)
+        canvas.scale(sx: zoom, sy: zoom)
         drawTirePressureWidget(canvas: canvas, rect: tpRect, ctx: ctx, pal: pal, showFrame: false)
-    } else if totalAvailW > 90.0 && showClockLeft {
+        canvas.restore()
+    } else if w > pt * 16.0 {
         let deg = iMax(0, roundInt(ctx.s.headingDegrees)) % 360
-        let headingStr = "\(ctx.s.compassLabel) \(fmtDeg3(toDouble(deg)))°"
-        let hSize = dClamp(mSp(m, 14.5), 11.0, 18.5)
-        canvas.drawText(
-            text: headingStr,
-            x: barMidX,
-            y: midY,
-            size: hSize,
-            weight: DashFontWeight.bold,
-            color: pal.textMuted,
-            align: DashTextAlign.center,
-            monoDigits: true
-        )
+        canvas.drawText(text: "\(ctx.s.compassLabel)  \(fmtDeg3(toDouble(deg)))°",
+            x: axis, y: y, size: pt * 0.90, weight: DashFontWeight.bold,
+            color: pal.textSecondary, align: DashTextAlign.center, monoDigits: true)
     }
 }
 
-// ============================================================================
-// 5. Mode A: Clean / Full-Screen Symmetric 3-Column Cockpit (ZEEHO / Phone / Clean)
-// ============================================================================
+// Keep the numeric value on the dial axis regardless of its sign or digit
+// count. The unit and the drive/regen glyph sit outside the digits.
+private func fwCenteredPower(_ c: DashCanvas, _ ctx: DashThemeContext, _ st: MiSportStyle,
+                             _ mid: Double, _ row: Double, _ size: Double, _ room: Double) {
+    let watts = ctx.signals.hasPower
+    let value = watts ? "\(roundInt(ctx.s.vehiclePowerWatts ?? 0.0))" : fmtSigned2(ctx.s.longitudinalG)
+    let reverse = watts ? st.isRegen : ctx.s.longitudinalG < -0.04
+    let half = 0.344 * toDouble(strLen(value))
+    let pt = dMin(size * (watts ? 1.0 : 0.90), room / (half + 1.03))
+    let x = half * pt
+    if watts { fwPowerMark(c, mid - x - 0.56 * pt, row, 0.88 * pt, reverse) }
+    fwDrawWideText(canvas: c, text: value, x: mid, y: row, stretchX: 1.035, size: pt,
+        weight: DashFontWeight.heavy, color: reverse ? kineticEmerald : whiteCore,
+        align: DashTextAlign.center, monoDigits: true)
+    c.drawText(text: watts ? "W" : "G", x: mid + x + 0.11 * pt, y: row + 0.10 * pt,
+        size: 0.66 * pt, weight: DashFontWeight.bold, color: reverse ? kineticEmerald : titanium, align: DashTextAlign.left)
+}
 
-private func fwDrawCleanTopStatusBar(
-    canvas: DashCanvas,
-    x: Double,
-    y: Double,
-    w: Double,
-    h: Double,
-    ctx: DashThemeContext,
-    pal: DashThemePalette,
-    st: MiSportStyle
-) {
-    let sc = dMin(ctx.metrics.geomScale, dMin(w / 780.0, h / 46.0))
-    let midY = y + h * 0.42
-    let bat = ctx.battery
-
-    // Left: Real Vehicle Battery + Range + Emerald SOC bar (never fakes or leaks phone battery!)
-    if ctx.battery.percent != nil {
-        let txtX = x
-        let primarySize = dMax(14.5, 21.0 * sc)
-        let leftMain: String
-        if let rng = ctx.s.vehicleRangeKm {
-            leftMain = "\(bat.percentText)  \(roundInt(dMax(0.0, rng)))km"
-        } else {
-            if let vt = bat.voltageText {
-                leftMain = "\(bat.percentText)  \(vt)"
+private func fwCruiseReadings(_ c: DashCanvas, _ ctx: DashThemeContext, _ st: MiSportStyle,
+                              _ mid: Double, _ dial: MiSportDial, _ left: Double, _ right: Double) {
+    let sp = ctx.screen
+    let u = 0.93 * dial.unit
+    let y = dial.row
+    let side = 18.0 * u
+    let range = ctx.s.vehicleRangeKm
+    let battery = ctx.battery.percent != nil || ctx.battery.voltageText != nil
+    let e = dMin(mid - left, right - mid)
+    let powerRoom = dMin(72.0 * u, 0.48 * e)
+    fwCenteredPower(c, ctx, st, mid, y, 28.0 * u, powerRoom)
+    let gap = 10.0 * u
+    let before = mid - powerRoom - gap
+    let after = mid + powerRoom + gap
+    // Place the battery under a right-hand card. On a mirrored dock the
+    // trip moves under the left card, keeping voltage on the right.
+    if let card = sp.floatingKeepout {
+        let rightDock = sp.floatingAnchor == KeepoutAnchor.topRight
+        let leftDock = sp.floatingAnchor == KeepoutAnchor.topLeft
+        let free = y - card.maxY
+        if (rightDock || leftDock) && free >= 23.0 * u && card.width >= 90.0 * u {
+            if rightDock {
+                fwTrip(c, ctx, left, y, side, before - left)
+                if let km = range { fwRange(c, km, after + 5.0 * u, y, side, card.minX - after - 10.0 * u) }
+                if battery {
+                    fwDivider(c, card.minX, y - 26.0 * u, y + 26.0 * u, titanium)
+                    fwBatteryStack(c, ctx, st, card.midX, y, u)
+                }
             } else {
-                leftMain = bat.percentText
+                fwTrip(c, ctx, left, y, side, card.maxX - left - gap)
+                fwDivider(c, card.maxX, y - 26.0 * u, y + 26.0 * u, titanium)
+                if let km = range { fwRange(c, km, card.maxX + gap, y, side, before - card.maxX - gap) }
+                fwBatteryStack(c, ctx, st, right - 46.0 * u, y, u)
             }
+            return
         }
-        canvas.drawText(
-            text: leftMain,
-            x: txtX,
-            y: midY,
-            size: primarySize,
-            weight: DashFontWeight.bold,
-            color: st.isLowSoc ? rgba(255.0, 82.0, 74.0) : pal.textPrimary,
-            align: DashTextAlign.left,
-            monoDigits: true
-        )
-
-        // Optical SOC progress bar beneath battery readout
-        let barW = dClamp(toDouble(strLen(leftMain)) * primarySize * 0.56 + 24.0 * sc, 94.0 * sc, w * 0.30)
-        let barH = fwLineHeight(ctx)
-        let barY = midY + 14.5 * sc
-        fwEnergyLine(canvas, x, barY + barH * 0.5, barW, barH, ctx, st, 1.0)
-    } else {
-        let src = sourceIndicator(s: ctx.s, darkStyle: true)
-        canvas.fillCircle(cx: x + 6.0 * sc, cy: midY, radius: dMax(3.5, 4.2 * sc), color: src.color)
-        canvas.drawText(
-            text: src.label,
-            x: x + 16.0 * sc,
-            y: midY,
-            size: dMax(13.5, 17.5 * sc),
-            weight: DashFontWeight.bold,
-            color: pal.textPrimary,
-            align: DashTextAlign.left,
-            monoDigits: true
-        )
     }
-
-    // Place a real mode next to the clock. Without a gear, only identify the source.
-    let clockSize = dMax(15.0, 21.5 * sc)
-    let hasMode = !st.modeName.isEmpty && !st.isLowSoc
-    let centerTag: String
-    let centerCol: DashColor
-    if st.isLowSoc {
-        centerTag = "LOW BATTERY"
-        centerCol = rgba(255.0, 69.0, 58.0, st.lowPulse)
-    } else if !st.modeName.isEmpty {
-        centerTag = st.modeName
-        centerCol = st.accentColor
-    } else if ctx.signals.hasBLEMode {
-        centerTag = "ULTRA · BLE"
-        centerCol = st.accentColor
-    } else if ctx.s.isSimulated {
-        centerTag = "DEMO"
-        centerCol = rgba(168.0, 132.0, 255.0)
-    } else {
-        centerTag = "GPS"
-        centerCol = rgba(72.0, 168.0, 255.0)
+    // Full displays and lower cards use two stacked side groups.
+    let area = dMin(before - left, right - after)
+    let fit = dMin(u, area / 96.0)
+    let both = range != nil && battery
+    fwTrip(c, ctx, left, y - (both ? 11.0 * u : 0.0), side, before - left)
+    if let km = range {
+        if battery {
+            fwRange(c, km, left + 2.0 * u, y + 13.0 * u, 16.0 * u, before - left - gap)
+        } else {
+            fwRange(c, km, right - 78.0 * fit, y, side, 78.0 * fit)
+        }
     }
-    canvas.drawText(
-        text: centerTag,
-        x: hasMode ? x + w - clockSize * (ctx.s.weather.temperatureC != nil ? 6.35 : 3.45) : x + w * 0.5,
-        y: midY + 1.0 * sc,
-        size: dMax(14.5, 20.0 * sc),
-        weight: DashFontWeight.heavy,
-        color: centerCol,
-        align: hasMode ? DashTextAlign.right : DashTextAlign.center,
-        kern: 1.4 * sc
+    fwBatteryStack(c, ctx, st, right - 47.0 * fit, y, fit)
+}
+
+private func fwCruise(_ c: DashCanvas, _ ctx: DashThemeContext, _ st: MiSportStyle,
+                      _ pal: DashThemePalette, _ mid: Double, _ width: Double,
+                      _ top: Double, _ bottom: Double, _ footer: Double, _ gutter: Double,
+                      _ dial: MiSportDial) {
+    let sp = ctx.screen
+    let sc = dial.scale
+    let span = fwInstrumentWidth(sp, width)
+    let y = dial.y
+    let speed = dashboardSpeedText(ctx.s)
+    let three = strLen(speed) >= 3
+    let pt = sc * (three ? 104.0 : 135.0)
+    let wallpaper = c.hasCustomWallpaper
+    if wallpaper { c.setShadow(blur: 12.0 * sc, color: rgba(0.0, 0.0, 0.0, 0.90)) }
+    fwDrawWideText(canvas: c, text: speed, x: mid, y: y, stretchX: three ? 1.03 : 1.08,
+        size: pt, weight: DashFontWeight.heavy, color: whiteCore, align: DashTextAlign.center,
+        monoDigits: true, glowColor: fwSpeedGlow(ctx, st))
+    if wallpaper { c.clearShadow() }
+    c.drawText(text: "km/h", x: mid, y: y + pt * 0.515, size: dMax(11.5, sc * 17.5),
+        weight: DashFontWeight.semibold, color: rgba(226.0, 236.0, 248.0, 0.88),
+        align: DashTextAlign.center, kern: 0.8 * sc)
+    if ctx.signals.hasVehicleGear && ctx.fx.gearMix > 0.02 {
+        let gearPt = dClamp(sc * 34.0, 13.0, 30.0)
+        let ring = sp.id != "4.3inch" && sp.id != "5inch"
+        let gearY = y + 122.5 * sc - gearPt * (ring ? 0.33 : 0.12)
+        fwDrawGearGlyphText(canvas: c, cx: mid, cy: gearY, fontSize: gearPt, ctx: ctx, st: st, alpha: 1.0)
+    }
+    fwDrawScrollingSpeedBrackets(canvas: c, ctx: ctx, midX: mid, dial: dial,
+        speedVal: dMax(0.0, ctx.s.speedKmh), style: st, limit: span * 0.5 - gutter,
+        dotTop: top, alpha: 1.0)
+
+    var left = sp.leftInset + gutter
+    var right = sp.leftInset + width - gutter
+    if let card = sp.floatingKeepout {
+        if sp.floatingAnchor == KeepoutAnchor.bottomLeft { left = card.maxX + gutter }
+        if sp.floatingAnchor == KeepoutAnchor.bottomRight { right = card.minX - gutter }
+    }
+    let inset = 3.0 * dial.unit
+    fwCruiseReadings(c, ctx, st, mid, dial, left + inset, right - inset)
+    let edge = fwPopupEdge(sp, right)
+    fwDrawBottomHairlineBar(canvas: c, axis: mid, x: left, lineY: bottom, w: edge - left, h: footer,
+        ctx: ctx, pal: pal, hasWallpaper: wallpaper)
+}
+
+// Navigation stays in its own slots. The slide starts at the same scale
+// used by the map before the cruise dial expanded.
+private func fwFullNavigation(canvas: DashCanvas, stageX: Double, stageW: Double,
+                              workY0: Double, workY1: Double, sc: Double, navEase: Double,
+                              ctx: DashThemeContext, pal: DashThemePalette, st: MiSportStyle) {
+    let navGap = dMax(10.0, 14.0 * ctx.metrics.geomScale)
+    let navW = stageW * 0.655
+    let navY = workY0 + 6.0 * ctx.metrics.heightScale
+    let navH = dMax(120.0, (workY1 - 6.0 * ctx.metrics.heightScale) - navY)
+    let navSlot = SlotPlacement(
+        rect: DashRect(x: stageX, y: navY, width: navW, height: navH),
+        alpha: 0.45 + 0.55 * navEase,
+        scale: 0.96 + 0.04 * navEase
+    )
+    drawNavViewportWidget(
+        canvas: canvas,
+        slot: navSlot,
+        slideOffsetX: -16.0 * sc * (1.0 - navEase),
+        ctx: ctx,
+        pal: pal,
+        frameStyle: NavFrameStyle.seamlessVignette
     )
 
-    // Right: Real Weather Temp (when available) + Real Clock (`HH:mm`)
-    let clockStr = snapshotClockText(ctx.s)
+    // Subtle vertical divider separating full-height left map and right telemetry column
+    let sepX = stageX + navW + navGap * 0.5
+    fwDivider(canvas, sepX, navY + 12.0 * ctx.metrics.heightScale, navY + navH - 12.0 * ctx.metrics.heightScale, st.accentColor)
+
+    let rightX = stageX + navW + navGap
+    let rightW = dMax(110.0, (stageX + stageW) - rightX)
+
+    // Keep the clock above the side panel, outside the map.
+    let hiSc = dMax(1.0, ctx.metrics.geomScale)
+    let headerH = dClamp(navH * 0.13, 30.0, 56.0 * hiSc)
+    let hdrY = navY + headerH * 0.45
+    let clkPt = dClamp(headerH * 0.44, 14.0, 24.0 * hiSc)
     canvas.drawText(
-        text: clockStr,
-        x: x + w,
-        y: midY + 1.0 * sc,
-        size: clockSize,
+        text: snapshotClockText(ctx.s),
+        x: rightX + rightW - 4.0,
+        y: hdrY,
+        size: clkPt,
         weight: DashFontWeight.bold,
-        color: pal.textPrimary,
+        color: rgba(240.0, 246.0, 255.0, 0.94 * navEase),
         align: DashTextAlign.right,
         monoDigits: true
     )
-    if let tempC = ctx.s.weather.temperatureC {
-        let tStr = "\(roundInt(tempC))°"
-        let tSize = dMax(14.0, 19.5 * sc)
-        canvas.drawText(
-            text: tStr,
-            x: x + w - clockSize * 3.45,
-            y: midY + 1.0 * sc,
-            size: tSize,
-            weight: DashFontWeight.bold,
-            color: pal.textSecondary,
-            align: DashTextAlign.right,
-            monoDigits: true
-        )
-    }
+
+    // Anchor essential vehicle data (Big Speed, Power, Battery, TPMS) in the lower-right area
+    let panelH = dMin(navH - headerH - 6.0, dMax(navH * 0.72, 235.0 * ctx.metrics.heightScale))
+    let panelY = navY + navH - panelH
+    let infoRect = DashRect(x: rightX, y: panelY, width: rightW, height: panelH)
+    fwDrawCompactNavTelemetryPanel(
+        canvas: canvas,
+        rect: infoRect,
+        ctx: ctx,
+        pal: pal,
+        st: st,
+        alpha: 1.0
+    )
 }
 
-private func fwDrawFullScreenCockpit(
-    canvas: DashCanvas,
-    midX: Double,
-    stageX: Double,
-    stageTop: Double,
-    stageW: Double,
-    stageH: Double,
-    workY0: Double,
-    workY1: Double,
-    topBarY: Double,
-    topBarH: Double,
-    botLineY: Double,
-    botBarH: Double,
-    ctx: DashThemeContext,
-    pal: DashThemePalette,
-    st: MiSportStyle,
-    hasWallpaper: Bool
-) {
-    let navEase = smoothstep(dClamp(ctx.fx.navMix, 0.0, 1.0))
-    // Keep the speed opaque. Only the map and ambient light animate.
-    let nonNavAlpha = navEase < 0.24 ? 1.0 : 0.0
-    let sc = fwFullScale(stageW, stageH)
-    let midY = stageTop + stageH * 0.48
-
-    // 1. Cruise 3-Column Symmetric Stage (with Top Status Bar & Bottom Hairline Bar)
-    if nonNavAlpha > 0.02 {
-        fwDrawCleanTopStatusBar(
-            canvas: canvas,
-            x: stageX,
-            y: topBarY,
-            w: stageW,
-            h: topBarH,
-            ctx: ctx,
-            pal: pal,
-            st: st
-        )
-
-        let showNums = stageW >= 620.0 * sc
-        let bracketHalfH = (showNums ? 122.5 : 91.1) * sc
-        let hasGear = ctx.signals.hasVehicleGear && ctx.fx.gearMix > 0.02
-        let speedStr = dashboardSpeedText(ctx.s)
-        let isThreeDigit = strLen(speedStr) >= 3
-        let speedSize = dMax(70.0, (isThreeDigit ? 104.0 : 128.0) * sc)
-        if hasWallpaper { canvas.setShadow(blur: 14.0 * sc, color: rgba(0.0, 0.0, 0.0, 0.90)) }
-        fwDrawWideText(
-            canvas: canvas,
-            text: speedStr,
-            x: midX,
-            y: midY,
-            stretchX: isThreeDigit ? 1.04 : 1.12,
-            size: speedSize,
-            weight: DashFontWeight.heavy,
-            color: rgba(255.0, 255.0, 255.0, nonNavAlpha),
-            align: DashTextAlign.center,
-            monoDigits: true,
-            glowColor: fwSpeedGlow(ctx, st)
-        )
-        if hasWallpaper { canvas.clearShadow() }
-
-        canvas.drawText(
-            text: "km/h",
-            x: midX,
-            y: midY + speedSize * 0.515,
-            size: dMax(13.0, 18.0 * sc),
-            weight: DashFontWeight.semibold,
-            color: rgba(232.0, 240.0, 250.0, 0.88 * nonNavAlpha),
-            align: DashTextAlign.center, kern: 0.8 * sc
-        )
-
-        if hasGear {
-            let gearPt = dMax(18.0, 28.0 * sc)
-            let gearCy = midY + bracketHalfH - gearPt * 0.12
-            fwDrawGearGlyphText(
-                canvas: canvas,
-                cx: midX,
-                cy: gearCy,
-                fontSize: gearPt,
-                ctx: ctx,
-                st: st,
-                alpha: nonNavAlpha
-            )
-        }
-
-        let wingEdge = fwWingEdge(stageW, sc)
-        fwDrawScrollingSpeedBrackets(
-            canvas: canvas,
-            ctx: ctx,
-            midX: midX,
-            midY: midY,
-            sc: sc,
-            speedVal: dMax(0.0, ctx.s.speedKmh),
-            style: st, limit: wingEdge - 6.0 * sc,
-            dotTop: workY0, dotBottom: botLineY,
-            alpha: nonNavAlpha,
-            showNumbers: showNums
-        )
-
-        if st.dotMix > 0.0 {
-            canvas.setShadow(blur: 10.0 * ctx.metrics.geomScale, color: rgba(0.0, 0.0, 0.0, 0.96))
-        }
-        // Left Frameless Wing: Trip Distance + Progress Bar + Max/Avg Speed + Real Voltage
-        let leftAvailRight = midX - wingEdge
-        let leftMinX = stageX + 6.0 * sc
-        let wingW = dClamp(leftAvailRight - leftMinX, 114.0 * sc, 224.0 * sc)
-        let leftX = dMax(leftMinX, leftAvailRight - wingW)
-        let barH = fwLineHeight(ctx)
-
-        let distStr = fmt1(dMax(0.0, ctx.s.displayedTripDistanceKm))
-        let numSize = dMax(20.0, 40.0 * sc)
-        let distSize = dMin(numSize, (wingW - 40.0 * sc) / (toDouble(strLen(distStr)) * 0.68))
-        let unitSize = dMax(12.5, 19.5 * sc)
-        let topY = midY - 36.0 * sc
-        let distCharW = toDouble(strLen(distStr)) * distSize * 0.63
-        fwDrawWideText(
-            canvas: canvas,
-            text: distStr,
-            x: leftX,
-            y: topY,
-            stretchX: 1.08,
-            size: distSize,
-            weight: DashFontWeight.heavy,
-            color: rgba(255.0, 255.0, 255.0, nonNavAlpha),
-            align: DashTextAlign.left,
-            monoDigits: true
-        )
-        canvas.drawText(
-            text: "km",
-            x: leftX + distCharW + 7.0 * sc,
-            y: topY + numSize * 0.14,
-            size: unitSize,
-            weight: DashFontWeight.semibold,
-            color: rgba(224.0, 234.0, 246.0, 0.90 * nonNavAlpha),
-            align: DashTextAlign.left
-        )
-
-        // Mirrored left optical bar
-        fwEnergyLine(canvas, leftX, midY, wingW, barH, ctx, st, nonNavAlpha)
-
-        // Lower Row 1: Max Speed / Avg Speed (real ride stats)
-        let botY = midY + 34.0 * sc
-        let subValSize = dMax(15.5, 24.5 * sc)
-        let maxStr = fmt1(dMax(0.0, ctx.s.maxSpeedKmh))
-        let avgStr = fmt1(dMax(0.0, ctx.s.avgSpeedKmh))
-        canvas.drawText(
-            text: "极速 \(maxStr)",
-            x: leftX,
-            y: botY,
-            size: subValSize,
-            weight: DashFontWeight.bold,
-            color: rgba(255.0, 255.0, 255.0, 0.96 * nonNavAlpha),
-            align: DashTextAlign.left,
-            monoDigits: true
-        )
-
-        // Lower Row 2: Real Battery Voltage (when available) + Avg Speed
-        let infoY = botY + 34.0 * sc
-        let infoSize = dMin(dMax(13.5, 19.5 * sc), wingW / 10.3)
-        if let vt = ctx.battery.voltageText {
-            canvas.drawText(
-                text: "\(vt)  ·  均速 \(avgStr)",
-                x: leftX,
-                y: infoY,
-                size: infoSize,
-                weight: DashFontWeight.bold,
-                color: st.isLowSoc
-                    ? rgba(255.0, 108.0, 102.0, nonNavAlpha)
-                    : rgba(206.0, 224.0, 244.0, 0.92 * nonNavAlpha),
-                align: DashTextAlign.left,
-                monoDigits: true
-            )
-        } else {
-            canvas.drawText(
-                text: "均速 \(avgStr) km/h",
-                x: leftX,
-                y: infoY,
-                size: infoSize,
-                weight: DashFontWeight.semibold,
-                color: rgba(196.0, 214.0, 234.0, 0.88 * nonNavAlpha),
-                align: DashTextAlign.left,
-                monoDigits: true
-            )
-        }
-
-        // Right Frameless Wing: Perfectly Symmetrical Bidirectional Zero-Point Power/G Bar + Peak Power
-        let barX = midX + wingEdge
-        let barMaxRight = stageX + stageW - 6.0 * sc
-        let barW = dMin(wingW, dMax(104.0 * sc, barMaxRight - barX))
-        let barRight = barX + barW
-
-        canvas.drawText(
-            text: fwPowerTitleText(ctx: ctx, st: st),
-            x: barRight,
-            y: topY,
-            size: dMax(14.0, 21.0 * sc),
-            weight: DashFontWeight.bold,
-            color: fwPowerTitleColor(ctx: ctx, st: st, alpha: nonNavAlpha),
-            align: DashTextAlign.right
-        )
-
-        fwDrawUltraPowerBar(
-            canvas: canvas,
-            x: barX,
-            midY: midY,
-            w: barW,
-            h: barH,
-            sc: sc,
-            ctx: ctx,
-            alpha: nonNavAlpha,
-            rightwardDrive: false
-        )
-
-        fwDrawPowerReadoutText(
-            canvas: canvas,
-            rightX: barRight,
-            y: botY,
-            numSize: numSize,
-            unitSize: unitSize,
-            ctx: ctx,
-            st: st,
-            alpha: nonNavAlpha
-        )
-
-        if ctx.signals.hasPower {
-            let pk = dMax(ctx.s.peakPowerWatts, dMax(0.0, ctx.s.vehiclePowerWatts ?? 0.0))
-            if pk >= 80.0 {
-                canvas.drawText(
-                    text: "峰值 \(roundInt(pk)) W",
-                    x: barRight,
-                    y: infoY,
-                    size: infoSize,
-                    weight: DashFontWeight.semibold,
-                    color: rgba(206.0, 222.0, 240.0, 0.88 * nonNavAlpha),
-                    align: DashTextAlign.right,
-                    monoDigits: true
-                )
-            }
-        }
-
-        if st.dotMix > 0.0 { canvas.clearShadow() }
-        fwDrawBottomHairlineBar(
-            canvas: canvas,
-            axis: midX,
-            x: stageX,
-            lineY: botLineY,
-            w: stageW,
-            h: botBarH,
-            ctx: ctx,
-            pal: pal,
-            st: st,
-            showClockLeft: false,
-            hasWallpaper: hasWallpaper
-        )
-    }
-
-    // 2. Seamless Navigation Split Stage: LEFT Full-Height Map + LOWER-RIGHT Essential Vehicle Telemetry
-    if nonNavAlpha == 0.0 {
-        let navGap = dMax(10.0, 14.0 * ctx.metrics.geomScale)
-        let navW = stageW * 0.655
-        let navY = workY0 + 6.0 * ctx.metrics.heightScale
-        let navH = dMax(120.0, (workY1 - 6.0 * ctx.metrics.heightScale) - navY)
-        let navSlot = SlotPlacement(
-            rect: DashRect(x: stageX, y: navY, width: navW, height: navH),
-            alpha: 0.45 + 0.55 * navEase,
-            scale: 0.96 + 0.04 * navEase
-        )
-        drawNavViewportWidget(
-            canvas: canvas,
-            slot: navSlot,
-            slideOffsetX: -16.0 * sc * (1.0 - navEase),
-            ctx: ctx,
-            pal: pal,
-            frameStyle: NavFrameStyle.seamlessVignette
-        )
-
-        // Subtle vertical divider separating full-height left map and right telemetry column
-        let sepX = stageX + navW + navGap * 0.5
-        fwDivider(canvas, sepX, navY + 12.0 * ctx.metrics.heightScale, navY + navH - 12.0 * ctx.metrics.heightScale, st.accentColor)
-
-        let rightX = stageX + navW + navGap
-        let rightW = dMax(110.0, (stageX + stageW) - rightX)
-
-        // Top-right minimal clock + status header, anchoring core telemetry cleanly in the lower-right panel
-        let hiSc = dMax(1.0, ctx.metrics.geomScale)
-        let headerH = dClamp(navH * 0.13, 30.0, 56.0 * hiSc)
-        let hdrY = navY + headerH * 0.45
-        let clkPt = dClamp(headerH * 0.44, 14.0, 24.0 * hiSc)
-        let statusTag = ctx.signals.hasBLEMode ? "BLE" : (ctx.s.isSimulated ? "DEMO" : "GPS")
-        let statusCol = ctx.signals.hasBLEMode
-            ? rgba(40.0, 223.0, 152.0, navEase)
-            : rgba(72.0, 168.0, 255.0, navEase)
-        canvas.drawText(
-            text: statusTag,
-            x: rightX + 6.0 * hiSc,
-            y: hdrY,
-            size: dClamp(clkPt * 0.82, 12.0, 20.0 * hiSc),
-            weight: DashFontWeight.heavy,
-            color: statusCol,
-            align: DashTextAlign.left,
-            kern: 1.0
-        )
-        canvas.drawText(
-            text: snapshotClockText(ctx.s),
-            x: rightX + rightW - 4.0,
-            y: hdrY,
-            size: clkPt,
-            weight: DashFontWeight.bold,
-            color: rgba(240.0, 246.0, 255.0, 0.94 * navEase),
-            align: DashTextAlign.right,
-            monoDigits: true
-        )
-
-        // Anchor essential vehicle data (Big Speed, Power, Battery, TPMS) in the lower-right area
-        let panelH = dMin(navH - headerH - 6.0, dMax(navH * 0.72, 235.0 * ctx.metrics.heightScale))
-        let panelY = navY + navH - panelH
-        let infoRect = DashRect(x: rightX, y: panelY, width: rightW, height: panelH)
-        fwDrawCompactNavTelemetryPanel(
-            canvas: canvas,
-            rect: infoRect,
-            ctx: ctx,
-            pal: pal,
-            st: st,
-            alpha: 1.0
-        )
-    }
-}
-
-// ============================================================================
-// 6. Mode B: Keepout-Aware Multi-Screen Layout (Ninebot 4.3" / 5" / 7" & Mirrored)
-//    - Centre the instrument and shorten only the obstructed wing.
-//    - Place navigation beside the floating card and telemetry in the remaining slot.
-// ============================================================================
-
-private func fwDrawKeepoutAwareCockpit(
-    canvas: DashCanvas,
-    heroMidX: Double,
-    stage: ResponsiveStage,
-    pillarGutter: Double,
-    compactEdgeGutter: Double,
-    botLineY: Double,
-    botBarH: Double,
-    ctx: DashThemeContext,
-    pal: DashThemePalette,
-    st: MiSportStyle,
-    hasWallpaper: Bool
-) {
+private func fwDockNavigation(canvas: DashCanvas, pillarGutter: Double, compactEdgeGutter: Double,
+                              workY0: Double, workY1: Double, navEase: Double,
+                              ctx: DashThemeContext, pal: DashThemePalette, st: MiSportStyle) {
     let m = ctx.metrics
     let sp = ctx.screen
     let W = sp.width
-    let workY0 = sp.topInset
-    let workY1 = dMax(workY0 + 120.0, fwWorkBottom(sp))
-    let navEase = smoothstep(dClamp(ctx.fx.navMix, 0.0, 1.0))
-    // Keep the speed opaque. Only the map and ambient light animate.
-    let nonNavAlpha = navEase < 0.24 ? 1.0 : 0.0
+    let navPadV = dMax(4.0, 5.0 * m.heightScale)
+    let navTopY = workY0 + navPadV
+    let navBotY = workY1 - navPadV
+    let navH = dMax(110.0, navBotY - navTopY)
+    let gapX = dMax(8.0, 10.0 * m.geomScale)
 
-    // --- A. Cruise layout ---
-    if nonNavAlpha > 0.02 {
-        let upperRect = stage.upperFreeRect
-        let heroMidY = upperRect.midY
-        let symHalfW = fwDialRoom(sp, heroMidX, pillarGutter)
+    let leftBound = sp.leftInset + pillarGutter
+    let rightBound = W - sp.rightInset - compactEdgeGutter
 
-        let scH = upperRect.height / 216.0
-        let showBracketNums = symHalfW >= 102.0 * scH
-        let showBrackets = symHalfW >= 80.0 * scH
-        let horizLimit = (symHalfW - 8.0 * m.geomScale) / (showBracketNums ? 212.0 : 152.0)
-        let bracketSc = showBracketNums
-            ? fwBracketScale(upperRect.height, symHalfW, m.geomScale)
-            : dMin(upperRect.height * 0.445 / 91.1, horizLimit)
-        let bracketHalfH = (showBracketNums ? 122.5 : 91.1) * bracketSc
+    var navRect = DashRect(x: leftBound, y: navTopY, width: dMax(140.0, (rightBound - leftBound) * 0.68), height: navH)
+    var infoRect = DashRect(x: navRect.maxX + gapX, y: navTopY + navH * 0.45, width: dMax(90.0, rightBound - navRect.maxX - gapX), height: navH * 0.55)
+    var slideSign = -1.0
+    var sepX = navRect.maxX + gapX * 0.5
+    var sepY0 = infoRect.minY
+    var sepY1 = infoRect.maxY
 
-        let hasGear = ctx.signals.hasVehicleGear && ctx.fx.gearMix > 0.02
-        let speedStr = dashboardSpeedText(ctx.s)
-        let isThreeDigit = strLen(speedStr) >= 3
-        let baseSpeedPt = isThreeDigit ? 84.0 : 106.0
-        let bracketCapPt = bracketSc * (isThreeDigit ? 108.0 : 132.0)
-        let speedPt = dMin(
-            dMin(mSp(m, baseSpeedPt), upperRect.height * 0.48),
-            showBrackets ? bracketCapPt : (symHalfW * 0.90)
-        )
-
-        // Align the speed with the two index pointers.
-        if hasWallpaper { canvas.setShadow(blur: 12.0 * m.geomScale, color: rgba(0.0, 0.0, 0.0, 0.90)) }
-        fwDrawWideText(
-            canvas: canvas,
-            text: speedStr,
-            x: heroMidX,
-            y: heroMidY,
-            stretchX: isThreeDigit ? 1.04 : 1.12,
-            size: speedPt,
-            weight: DashFontWeight.heavy,
-            color: rgba(255.0, 255.0, 255.0, nonNavAlpha),
-            align: DashTextAlign.center,
-            monoDigits: true,
-            glowColor: fwSpeedGlow(ctx, st)
-        )
-        if hasWallpaper { canvas.clearShadow() }
-
-        canvas.drawText(
-            text: "km/h",
-            x: heroMidX,
-            y: heroMidY + speedPt * 0.515,
-            size: dMax(10.5, mSp(m, 14.8) * dMin(1.0, scH * 1.05)),
-            weight: DashFontWeight.semibold,
-            color: rgba(226.0, 236.0, 248.0, 0.88 * nonNavAlpha),
-            align: DashTextAlign.center, kern: 0.8 * bracketSc
-        )
-
-        if hasGear {
-            let gearPt = dClamp(speedPt * 0.25, 13.0, 30.0)
-            let gearCy = showBrackets
-                ? (heroMidY + bracketHalfH - gearPt * 0.12)
-                : (heroMidY + speedPt * 0.78)
-            fwDrawGearGlyphText(
-                canvas: canvas,
-                cx: heroMidX,
-                cy: gearCy,
-                fontSize: gearPt,
-                ctx: ctx,
-                st: st,
-                alpha: nonNavAlpha
+    if let fk = sp.floatingKeepout {
+        if sp.floatingAnchor == KeepoutAnchor.topRight {
+            // Standard Ninebot (5" / 4.3" / 7"): FULL-HEIGHT LEFT Map + Lower-Right Info Panel below `fk`
+            let mapRight = fwPopupEdge(sp, fk.minX - gapX)
+            navRect = DashRect(x: leftBound, y: navTopY, width: dMax(140.0, mapRight - leftBound), height: navH)
+            let infoTop = fk.maxY + dMax(5.0, 6.0 * m.heightScale)
+            let infoBottom = sp.id == "5inch" ? dMin(navBotY, 399.0) : navBotY
+            infoRect = DashRect(
+                x: fk.minX + 2.0,
+                y: infoTop,
+                width: dMax(88.0, rightBound - (fk.minX + 2.0)),
+                height: dMax(0.0, infoBottom - infoTop)
             )
+            slideSign = -1.0
+            sepX = mapRight + gapX * 0.55
+            sepY0 = infoTop + 4.0
+            sepY1 = infoBottom - 4.0
+        } else if sp.floatingAnchor == KeepoutAnchor.topLeft {
+            // Mirrored Top-Left Keepout: FULL-HEIGHT RIGHT Map + Lower-Left Info Panel below `fk`
+            let mapLeft = fk.maxX + gapX
+            let rightNavEdge = W - sp.rightInset - pillarGutter
+            navRect = DashRect(x: mapLeft, y: navTopY, width: dMax(140.0, rightNavEdge - mapLeft), height: navH)
+            let infoTop = fk.maxY + dMax(5.0, 6.0 * m.heightScale)
+            let infoLeft = sp.leftInset + compactEdgeGutter
+            infoRect = DashRect(
+                x: infoLeft,
+                y: infoTop,
+                width: dMax(88.0, fk.maxX - infoLeft),
+                height: dMax(90.0, navBotY - infoTop)
+            )
+            slideSign = 1.0
+            sepX = fk.maxX + gapX * 0.45
+            sepY0 = infoTop + 4.0
+            sepY1 = navBotY - 4.0
+        } else if sp.floatingAnchor == KeepoutAnchor.bottomRight {
+            // Bottom-Right Keepout: FULL-HEIGHT LEFT Map + Upper-Right Info Panel above `fk`
+            let mapRight = fwPopupEdge(sp, fk.minX - gapX)
+            navRect = DashRect(x: leftBound, y: navTopY, width: dMax(140.0, mapRight - leftBound), height: navH)
+            let infoBot = fk.minY - dMax(5.0, 6.0 * m.heightScale)
+            infoRect = DashRect(
+                x: fk.minX + 2.0,
+                y: navTopY,
+                width: dMax(88.0, rightBound - (fk.minX + 2.0)),
+                height: dMax(90.0, infoBot - navTopY)
+            )
+            slideSign = -1.0
+            sepX = fk.minX - gapX * 0.45
+            sepY0 = navTopY + 4.0
+            sepY1 = infoBot - 4.0
         }
-
-        if showBrackets {
-            fwDrawScrollingSpeedBrackets(
-                canvas: canvas,
-                ctx: ctx,
-                midX: heroMidX,
-                midY: heroMidY,
-                sc: bracketSc,
-                speedVal: dMax(0.0, ctx.s.speedKmh),
-                style: st, limit: symHalfW - 2.0 * m.geomScale,
-                dotTop: workY0, dotBottom: sp.id == "4.3inch" ? workY1 : botLineY,
-                alpha: nonNavAlpha,
-                showNumbers: showBracketNums
-            )
-        }
-
-        let midSlot = stage.midLoadSlot.rect
-        let bandX0 = dMax(midSlot.minX, sp.leftInset + pillarGutter)
-        let bandX1 = dMin(midSlot.maxX, W - sp.rightInset - pillarGutter)
-        let normalBottom = dMax(midSlot.maxY, botLineY - mHy(m, 10.0))
-        let availMidBotY = sp.id == "4.3inch" ? botLineY - 2.0 : (sp.id == "5inch" ? botLineY - 4.0 : normalBottom)
-        let bandH = dMax(42.0, availMidBotY - midSlot.minY)
-        let bandMidY = (midSlot.minY + availMidBotY) * 0.5 + (sp.id == "5inch" ? 3.0 : 0.0)
-        let wingGap = mWx(m, 26.0)
-        let leftWingW = heroMidX - wingGap * 0.5 - bandX0
-        let rightWingX = heroMidX + wingGap * 0.5
-        let rightWingW = bandX1 - rightWingX
-        let barH = fwLineHeight(ctx)
-        let wingSc = dMin(m.geomScale, bandH / 106.0)
-
-        let topRowY = bandMidY - dClamp(bandH * 0.27, mHy(m, 20.0), mHy(m, 34.0))
-        let botRowY = bandMidY + dClamp(bandH * 0.29, mHy(m, 22.0), mHy(m, 36.0))
-
-        // Left Wing: Trip Distance + SOC/Battery + Optical Bar + Voltage & Avg
-        let distStr = fmt1(dMax(0.0, ctx.s.displayedTripDistanceKm))
-        let tripNumSz = dMin(dClamp(mSp(m, 26.0), 17.5, 34.0), leftWingW * 0.52 / (toDouble(strLen(distStr)) * 0.66 + 2.0))
-        let subSz = dClamp(mSp(m, 15.5), 11.5, 20.0)
-        canvas.drawText(
-            text: "\(distStr) km",
-            x: bandX0,
-            y: topRowY,
-            size: tripNumSz,
-            weight: DashFontWeight.heavy,
-            color: rgba(255.0, 255.0, 255.0, nonNavAlpha),
-            align: DashTextAlign.left,
-            monoDigits: true
-        )
-
-        if ctx.battery.percent != nil {
-            let batTopStr: String
-            if let rng = ctx.s.vehicleRangeKm {
-                batTopStr = "\(ctx.battery.percentText) · \(roundInt(dMax(0.0, rng)))km"
-            } else {
-                batTopStr = ctx.battery.percentText
-            }
-            canvas.drawText(
-                text: batTopStr,
-                x: bandX0 + leftWingW,
-                y: topRowY + mHy(m, 2.0),
-                size: dClamp(mSp(m, 18.0), 12.5, 24.0),
-                weight: DashFontWeight.bold,
-                color: st.isLowSoc
-                    ? rgba(255.0, 69.0, 58.0, st.lowPulse * nonNavAlpha)
-                    : rgba(40.0, 223.0, 152.0, nonNavAlpha),
-                align: DashTextAlign.right,
-                monoDigits: true
-            )
-        } else {
-            canvas.drawText(
-                text: "极速 \(fmt1(dMax(0.0, ctx.s.maxSpeedKmh)))",
-                x: bandX0 + leftWingW,
-                y: topRowY + mHy(m, 2.0),
-                size: subSz,
-                weight: DashFontWeight.bold,
-                color: withAlpha(pal.textSecondary, nonNavAlpha),
-                align: DashTextAlign.right,
-                monoDigits: true
-            )
-        }
-
-        fwEnergyLine(canvas, bandX0, bandMidY, leftWingW, barH, ctx, st, nonNavAlpha)
-
-        let avgStr = fmt1(dMax(0.0, ctx.s.avgSpeedKmh))
-        if let vt = ctx.battery.voltageText {
-            canvas.drawText(
-                text: vt,
-                x: bandX0,
-                y: botRowY,
-                size: dClamp(mSp(m, 18.0), 13.0, 23.0),
-                weight: DashFontWeight.bold,
-                color: st.isLowSoc
-                    ? rgba(255.0, 108.0, 102.0, nonNavAlpha)
-                    : rgba(226.0, 238.0, 252.0, nonNavAlpha),
-                align: DashTextAlign.left,
-                monoDigits: true
-            )
-            canvas.drawText(
-                text: "均速 \(avgStr)",
-                x: bandX0 + leftWingW,
-                y: botRowY,
-                size: subSz,
-                weight: DashFontWeight.semibold,
-                color: withAlpha(pal.textSecondary, nonNavAlpha),
-                align: DashTextAlign.right,
-                monoDigits: true
-            )
-        } else {
-            canvas.drawText(
-                text: "均速 \(avgStr) km/h",
-                x: bandX0,
-                y: botRowY,
-                size: subSz,
-                weight: DashFontWeight.bold,
-                color: withAlpha(pal.textSecondary, nonNavAlpha),
-                align: DashTextAlign.left,
-                monoDigits: true
-            )
-        }
-
-        // Right Wing: Power/G Title + Signature 66%-Zero-Point Bidirectional Stepless Bar + Giant Integer Watts
-        let rightWingMaxX = rightWingX + rightWingW
-        canvas.drawText(
-            text: fwPowerTitleText(ctx: ctx, st: st),
-            x: rightWingMaxX,
-            y: topRowY + mHy(m, 2.0),
-            size: dClamp(mSp(m, 17.5), 12.5, 23.0),
-            weight: DashFontWeight.bold,
-            color: fwPowerTitleColor(ctx: ctx, st: st, alpha: nonNavAlpha),
-            align: DashTextAlign.right
-        )
-
-        if ctx.signals.hasPower {
-            let pk = dMax(ctx.s.peakPowerWatts, dMax(0.0, ctx.s.vehiclePowerWatts ?? 0.0))
-            if pk >= 80.0 {
-                canvas.drawText(
-                    text: "峰值 \(roundInt(pk)) W",
-                    x: rightWingX,
-                    y: topRowY + mHy(m, 2.0),
-                    size: subSz,
-                    weight: DashFontWeight.semibold,
-                    color: withAlpha(pal.textSecondary, nonNavAlpha),
-                    align: DashTextAlign.left,
-                    monoDigits: true
-                )
-            }
-        }
-
-        fwDrawUltraPowerBar(
-            canvas: canvas,
-            x: rightWingX,
-            midY: bandMidY,
-            w: rightWingW,
-            h: barH,
-            sc: wingSc,
-            ctx: ctx,
-            alpha: nonNavAlpha,
-            rightwardDrive: false
-        )
-
-        fwDrawPowerReadoutText(
-            canvas: canvas,
-            rightX: rightWingMaxX,
-            y: botRowY,
-            numSize: dClamp(mSp(m, 29.0), 18.5, 38.0),
-            unitSize: dClamp(mSp(m, 16.0), 11.5, 21.0),
-            ctx: ctx,
-            st: st,
-            alpha: nonNavAlpha
-        )
-
-        // Bottom Hairline Bar (Clock + Weather + Frameless 17.5pt TPMS + Mode Tag)
-        let lowLeft = stage.lowerLeftSlot.rect
-        let lowRight = stage.lowerRightSlot.rect
-        let botX0 = dMax(lowLeft.minX, sp.leftInset + pillarGutter)
-        let botX1 = fwPopupEdge(sp, dMin(lowRight.maxX, W - sp.rightInset - pillarGutter))
-        let botW = dMax(180.0, botX1 - botX0)
-
-        fwDrawBottomHairlineBar(
-            canvas: canvas,
-            axis: heroMidX,
-            x: botX0,
-            lineY: botLineY,
-            w: botW,
-            h: botBarH,
-            ctx: ctx,
-            pal: pal,
-            st: st,
-            showClockLeft: true,
-            hasWallpaper: hasWallpaper
-        )
     }
 
-    // --- B. Navigation Mode: Full-Height LEFT Map + Lower-Right Compact Essential Vehicle Info ---
-    if nonNavAlpha == 0.0 {
-        let navPadV = dMax(4.0, 5.0 * m.heightScale)
-        let navTopY = workY0 + navPadV
-        let navBotY = workY1 - navPadV
-        let navH = dMax(110.0, navBotY - navTopY)
-        let gapX = dMax(8.0, 10.0 * m.geomScale)
+    let navSlot = SlotPlacement(
+        rect: navRect,
+        alpha: 0.45 + 0.55 * navEase,
+        scale: 0.96 + 0.04 * navEase
+    )
+    drawNavViewportWidget(
+        canvas: canvas,
+        slot: navSlot,
+        slideOffsetX: slideSign * 16.0 * m.geomScale * (1.0 - navEase),
+        ctx: ctx,
+        pal: pal,
+        frameStyle: NavFrameStyle.seamlessVignette
+    )
 
-        let leftBound = sp.leftInset + pillarGutter
-        let rightBound = W - sp.rightInset - compactEdgeGutter
+    // Subtle vertical divider between full-height map and compact essential vehicle info panel
+    fwDivider(canvas, sepX, sepY0, sepY1, st.accentColor)
 
-        var navRect = DashRect(x: leftBound, y: navTopY, width: dMax(140.0, (rightBound - leftBound) * 0.68), height: navH)
-        var infoRect = DashRect(x: navRect.maxX + gapX, y: navTopY + navH * 0.45, width: dMax(90.0, rightBound - navRect.maxX - gapX), height: navH * 0.55)
-        var slideSign = -1.0
-        var sepX = navRect.maxX + gapX * 0.5
-        var sepY0 = infoRect.minY
-        var sepY1 = infoRect.maxY
-
-        if let fk = sp.floatingKeepout {
-            if sp.floatingAnchor == KeepoutAnchor.topRight {
-                // Standard Ninebot (5" / 4.3" / 7"): FULL-HEIGHT LEFT Map + Lower-Right Info Panel below `fk`
-                let mapRight = fwPopupEdge(sp, fk.minX - gapX)
-                navRect = DashRect(x: leftBound, y: navTopY, width: dMax(140.0, mapRight - leftBound), height: navH)
-                let infoTop = fk.maxY + dMax(5.0, 6.0 * m.heightScale)
-                let infoBottom = sp.id == "5inch" ? dMin(navBotY, 399.0) : navBotY
-                infoRect = DashRect(
-                    x: fk.minX + 2.0,
-                    y: infoTop,
-                    width: dMax(88.0, rightBound - (fk.minX + 2.0)),
-                    height: dMax(0.0, infoBottom - infoTop)
-                )
-                slideSign = -1.0
-                sepX = mapRight + gapX * 0.55
-                sepY0 = infoTop + 4.0
-                sepY1 = infoBottom - 4.0
-            } else if sp.floatingAnchor == KeepoutAnchor.topLeft {
-                // Mirrored Top-Left Keepout: FULL-HEIGHT RIGHT Map + Lower-Left Info Panel below `fk`
-                let mapLeft = fk.maxX + gapX
-                let rightNavEdge = W - sp.rightInset - pillarGutter
-                navRect = DashRect(x: mapLeft, y: navTopY, width: dMax(140.0, rightNavEdge - mapLeft), height: navH)
-                let infoTop = fk.maxY + dMax(5.0, 6.0 * m.heightScale)
-                let infoLeft = sp.leftInset + compactEdgeGutter
-                infoRect = DashRect(
-                    x: infoLeft,
-                    y: infoTop,
-                    width: dMax(88.0, fk.maxX - infoLeft),
-                    height: dMax(90.0, navBotY - infoTop)
-                )
-                slideSign = 1.0
-                sepX = fk.maxX + gapX * 0.45
-                sepY0 = infoTop + 4.0
-                sepY1 = navBotY - 4.0
-            } else if sp.floatingAnchor == KeepoutAnchor.bottomRight {
-                // Bottom-Right Keepout: FULL-HEIGHT LEFT Map + Upper-Right Info Panel above `fk`
-                let mapRight = fwPopupEdge(sp, fk.minX - gapX)
-                navRect = DashRect(x: leftBound, y: navTopY, width: dMax(140.0, mapRight - leftBound), height: navH)
-                let infoBot = fk.minY - dMax(5.0, 6.0 * m.heightScale)
-                infoRect = DashRect(
-                    x: fk.minX + 2.0,
-                    y: navTopY,
-                    width: dMax(88.0, rightBound - (fk.minX + 2.0)),
-                    height: dMax(90.0, infoBot - navTopY)
-                )
-                slideSign = -1.0
-                sepX = fk.minX - gapX * 0.45
-                sepY0 = navTopY + 4.0
-                sepY1 = infoBot - 4.0
-            }
-        }
-
-        let navSlot = SlotPlacement(
-            rect: navRect,
-            alpha: 0.45 + 0.55 * navEase,
-            scale: 0.96 + 0.04 * navEase
-        )
-        drawNavViewportWidget(
-            canvas: canvas,
-            slot: navSlot,
-            slideOffsetX: slideSign * 16.0 * m.geomScale * (1.0 - navEase),
-            ctx: ctx,
-            pal: pal,
-            frameStyle: NavFrameStyle.seamlessVignette
-        )
-
-        // Subtle vertical divider between full-height map and compact essential vehicle info panel
-        fwDivider(canvas, sepX, sepY0, sepY1, st.accentColor)
-
-        fwDrawCompactNavTelemetryPanel(
-            canvas: canvas,
-            rect: infoRect,
-            ctx: ctx,
-            pal: pal,
-            st: st,
-            alpha: 1.0
-        )
-    }
+    fwDrawCompactNavTelemetryPanel(
+        canvas: canvas,
+        rect: infoRect,
+        ctx: ctx,
+        pal: pal,
+        st: st,
+        alpha: 1.0
+    )
 }
 
 // ============================================================================
@@ -2216,11 +1754,9 @@ public func drawMiSportUltraTheme(
     let workY1 = dMax(workY0 + 120.0, fwWorkBottom(sp))
     let workH = workY1 - workY0
 
-    // Clean frameless outer padding (reclaimed after removing side light bars!)
     let edgeGutter = dClamp(W * 0.018, 10.0 * u, 22.0 * u)
     let compactEdgeGutter = dClamp(W * 0.012, 6.0 * u, 14.0 * u)
 
-    let stage = resolveResponsiveStage(ctx: ctx, policy: UpperLayoutPolicy.expandHeroWhenNoNav)
     let navEase = smoothstep(dClamp(ctx.fx.navMix, 0.0, 1.0))
 
     let hasWallpaper = canvas.hasCustomWallpaper
@@ -2235,39 +1771,22 @@ public func drawMiSportUltraTheme(
         }
     }
 
-    // Compact single-row bottom telemetry bar (lowered close to the bottom edge across all screen profiles)
+    // The lighting and readouts stop above the native footer.
     let botBarH = hasFloatingKeepout
         ? fwDockBarHeight(sp, m, workH)
         : dClamp(workH * 0.082, 26.0 * u, 40.0 * u)
     let botLineY = workY1 - botBarH
 
-    var horizonCeilingY = workY0
-    if sp.floatingAnchor == KeepoutAnchor.topRight || sp.floatingAnchor == KeepoutAnchor.topLeft {
-        if let fk = sp.floatingKeepout {
-            horizonCeilingY = fk.maxY + 2.0
-        }
-    }
-
     if navEase < 0.24 {
-        let dockRim = sp.floatingAnchor == KeepoutAnchor.bottomRight ? stage.midLoadSlot.rect.minY : horizonCeilingY
-        let rim = hasFloatingKeepout ? dockRim : botLineY - workH * 0.245
-        fwDrawGearShiftLayer(canvas, axis, workX1 - workX0, rim, botLineY, st, breath, u, hasWallpaper, fwLoad(ctx, true))
-    }
-
-    if hasFloatingKeepout {
-        fwDrawKeepoutAwareCockpit(
-            canvas: canvas,
-            heroMidX: axis,
-            stage: stage,
-            pillarGutter: edgeGutter,
-            compactEdgeGutter: compactEdgeGutter,
-            botLineY: botLineY,
-            botBarH: botBarH,
-            ctx: ctx,
-            pal: pal,
-            st: st,
-            hasWallpaper: hasWallpaper
-        )
+        let width = workX1 - workX0
+        let dial = fwDial(sp, width, workY0, botLineY)
+        let rim = dial.y + 42.0 * dial.scale
+        fwDrawGearShiftLayer(canvas, axis, fwInstrumentWidth(sp, width), rim, botLineY, st,
+            breath, u, hasWallpaper, fwLoad(ctx, true))
+        fwCruise(canvas, ctx, st, pal, axis, width, workY0, botLineY, botBarH, edgeGutter, dial)
+    } else if hasFloatingKeepout {
+        fwDockNavigation(canvas: canvas, pillarGutter: edgeGutter, compactEdgeGutter: compactEdgeGutter,
+            workY0: workY0, workY1: workY1, navEase: navEase, ctx: ctx, pal: pal, st: st)
     } else {
         let stageX = workX0 + edgeGutter
         let stageRight = workX1 - edgeGutter
@@ -2277,29 +1796,14 @@ public func drawMiSportUltraTheme(
         let stageTop = topBarY + topBarH + 4.0 * m.heightScale
         let stageH = dMax(130.0, botLineY - stageTop)
 
-        fwDrawFullScreenCockpit(
-            canvas: canvas,
-            midX: axis,
-            stageX: stageX,
-            stageTop: stageTop,
-            stageW: stageW,
-            stageH: stageH,
-            workY0: workY0,
-            workY1: workY1,
-            topBarY: topBarY,
-            topBarH: topBarH,
-            botLineY: botLineY,
-            botBarH: botBarH,
-            ctx: ctx,
-            pal: pal,
-            st: st,
-            hasWallpaper: hasWallpaper
-        )
+        fwFullNavigation(canvas: canvas, stageX: stageX, stageW: stageW, workY0: workY0, workY1: workY1,
+            sc: dMin(stageH / 380.0, stageW / 930.0), navEase: navEase, ctx: ctx, pal: pal, st: st)
     }
 
     canvas.restore()
     if sp.id == "4.3inch" {
         canvas.fillRect(rect: DashRect(x: 0.0, y: workY1, width: W, height: H - workY1), color: pal.bgPrimary)
+        fwPanelFooter(canvas, ctx, pal)
     }
 }
 
@@ -2315,32 +1819,19 @@ public func drawMiSportUltraNitro(canvas: DashCanvas, ctx: NitroEffectContext) {
     let w = zeeho ? 848.0 : sp.width - sp.leftInset - sp.rightInset
     let u = zeeho ? 1.0 : ctx.metrics.geomScale
     let top = zeeho ? 48.0 : sp.topInset
-    let h = zeeho ? 432.0 : sp.height - sp.bottomInset - top
-    let gutter = dClamp((zeeho ? w : sp.width) * 0.018, 10.0 * u, 22.0 * u)
     let mid = fwAxis(sp, w)
-    var cy = top
-    var sc = 1.0
-    var dotBottom = top + h
-    if let fk = sp.floatingKeepout {
-        let lower = sp.floatingAnchor == KeepoutAnchor.bottomRight || sp.floatingAnchor == KeepoutAnchor.bottomLeft
-        let free = dMax(64.0, lower ? h * 0.509 : dClamp(fk.maxY - top, h * 0.42, h * 0.62))
-        let half = fwDialRoom(sp, mid, gutter)
-        let workH = fwWorkBottom(sp) - top
-        dotBottom = sp.id == "4.3inch" ? fwWorkBottom(sp) : top + workH - fwDockBarHeight(sp, ctx.metrics, workH)
-        sc = fwBracketScale(free, half, u)
-        cy = top + free * 0.5
-    } else {
-        let stageW = w - 2.0 * gutter
-        let header = dMax(4.0, h * 0.022) + dClamp(h * 0.108, 36.0 * u, 58.0 * u) + 4.0 * (zeeho ? 1.0 : ctx.metrics.heightScale)
-        let stageH = dMax(130.0, h - dClamp(h * 0.082, 26.0 * u, 40.0 * u) - header)
-        dotBottom = top + header + stageH
-        cy = top + header + stageH * 0.48
-        sc = fwFullScale(stageW, stageH)
-    }
+    let workH = zeeho ? 432.0 : fwWorkBottom(sp) - top
+    let footer = sp.floatingKeepout != nil
+        ? fwDockBarHeight(sp, ctx.metrics, workH)
+        : dClamp(workH * 0.082, 26.0 * u, 40.0 * u)
+    let dial = fwDial(sp, w, top, top + workH - footer)
+    let cy = dial.y
+    let sc = dial.scale
+    let dotBottom = dial.waveBottom
     canvas.save()
     canvas.clipOutKeepouts()
     if zeeho {
-        canvas.translate(dx: (sp.width - w * fit) * 0.5, dy: (sp.height - h * fit) * 0.5 - top * fit)
+        canvas.translate(dx: (sp.width - w * fit) * 0.5, dy: (sp.height - workH * fit) * 0.5 - top * fit)
         canvas.scale(sx: fit, sy: fit)
     }
     // The base pass owns the clock. The immediate (zero-delay) overlay can
@@ -2348,7 +1839,7 @@ public func drawMiSportUltraNitro(canvas: DashCanvas, ctx: NitroEffectContext) {
     let phase = ctx.reactiveFX.ambientPhase * 2.0 * DASH_PI
     let pulse = 0.76 + 0.24 * dSin(phase)
     let glow = mixColor(rgba(255.0, 181.0, 20.0), ctx.scheme.speedGlow, 0.32)
-    fwDrawLEDWave(canvas, sp, mid, cy, w, top, dotBottom, sc, a, glow, phase)
+    fwDrawLEDWave(canvas, sp, mid, cy, w, top, dotBottom, dial.waveScale, a, glow, phase)
     canvas.translate(dx: mid, dy: cy)
     canvas.scale(sx: sc, sy: sc)
     fwArcPair(canvas, 112.0, 323.0, -22.5, 22.5, withAlpha(glow, a * pulse * 0.21), 5.0)
