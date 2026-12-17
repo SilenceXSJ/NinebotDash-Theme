@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Licensed under the GNU General Public License v3.0 with additional terms under Section 7 (see NOTICE).
 
-// Unofficial derivative by SilenceXSJ, modified 2026-12-17.
+// Unofficial derivative by SilenceXSJ, modified 2026-12-18.
 // Original MiSport 1.1.1 by @Fancy (https://github.com/zyfzsi).
 // https://github.com/zyfzsi/NinebotDash-Themes/blob/b8a203ac35b48ad693da3341b4a0cc5be0e49a32/themes/misport/MiSportTheme.swift
 
@@ -20,7 +20,7 @@ import Foundation
 // swiftCase: miSportUltra
 // kotlinCase: MI_SPORT_ULTRA
 // tier: community
-// version: 1.4.11
+// version: 1.4.12
 // name: MiSport Ultra
 // shortTag: 亮金双弧仪表
 // subtitle: SU7 Ultra 风格 · 高能金色点阵 · 氮气加速光浪
@@ -111,6 +111,76 @@ private func fwDial(_ sp: DashScreenProfile, _ width: Double, _ top: Double, _ b
 }
 
 private let fwHighOutput = 0.72
+
+// These three animation channels belong to the renderer. Capture them
+// before beginReactiveThemeFrame advances the host's generic effects.
+private struct MiSportWave {
+    let phase: Double
+    let strength: Double
+    let remaining: Double
+}
+
+// The last quarter-cycle is reserved for bringing the dial back.
+private let fwDialRecovery = 0.25
+private let fwLead = 0.206
+
+private func fwCrestGain(_ t: Double) -> Double {
+    return smoothstep((t + fwLead) / 0.148) * smoothstep((0.979 - t) / 0.096)
+}
+
+private func fwWaveRate(_ ctx: DashThemeContext) -> Double {
+    // Use the selected scale even on hosts that floor speedFrac at 40 km/h.
+    let scale = ctx.s.maxScaleKmh > 0.0 ? ctx.s.maxScaleKmh : 80.0
+    let speed = dClamp(ctx.s.speedKmh / scale, 0.0, 1.0)
+    let load = ctx.fx.loadOutFrac
+    let high = smoothstep((load - fwHighOutput) / (1.0 - fwHighOutput))
+    let drive = 1.05 + 0.90 * speed + 0.20 * load + 0.35 * high
+    let boost = 0.08 + 0.12 * dClamp(ctx.s.nitro.intensity, 0.0, 1.0)
+    return drive + boost * ctx.fx.nitroMix
+}
+
+private func fwStepWave(_ ctx: DashThemeContext, _ previous: MiSportWave,
+                        _ requested: Double, _ allowed: Bool) -> Double {
+    let fx = ctx.fx
+    fx.railPulsePhase = 0.0
+    fx.warpSurge = 0.0
+    fx.ambientPhase = 0.0
+    if !allowed { return 0.0 }
+    if fx.didSnap {
+        if requested > 0.0019 {
+            fx.ambientPhase = 0.054
+            fx.warpSurge = requested
+        }
+        return fx.warpSurge
+    }
+    if requested <= 0.0019 && previous.strength <= 0.0019 { return 0.0 }
+    let advance = fx.dt * fwWaveRate(ctx)
+    if requested > 0.0019 {
+        // A quick re-open can arrive while the filtered load is still low.
+        // Ease down from the visible level so the gear cannot flash through.
+        let carry = previous.remaining > 0.0
+            ? previous.strength * smoothstep(previous.remaining / fwDialRecovery) : previous.strength
+        fx.ambientPhase = dRem(previous.phase + advance, 1.0)
+        fx.warpSurge = dMax(requested, carry - 3.0 * fx.dt)
+        return fx.warpSurge
+    }
+
+    // Stop emitting immediately. If the next crest was already visible
+    // during the overlap, it too must reach the rim. Never wrap again.
+    var left = previous.remaining
+    if left <= 0.0 {
+        let incoming = fwCrestGain(previous.phase - 1.0) >= 0.065
+        left = (incoming ? 2.0 : 1.0) - previous.phase + fwDialRecovery
+    }
+    left = left - advance
+    if left <= 0.0 { return 0.0 }
+    fx.railPulsePhase = left
+    fx.warpSurge = previous.strength
+    let t = 1.0 + fwDialRecovery - left
+    fx.ambientPhase = t < 0.0 ? t + 1.0 : dMin(t, 1.0)
+    return previous.strength * smoothstep(left / fwDialRecovery)
+}
+
 private let ultraYellow = rgba(255.0, 229.0, 31.0)
 private let ultraGoldCore = rgba(255.0, 248.0, 196.0)
 private let trackCrimson = rgba(255.0, 59.0, 69.0)
@@ -210,7 +280,7 @@ private func fwResolveGearDomain(_ label: String) -> MiSportGearDomain {
         scale: rgba(255.0, 217.0, 46.0), accent: ultraYellow)
 }
 
-private func fwResolveStyle(ctx: DashThemeContext) -> MiSportStyle {
+private func fwResolveStyle(ctx: DashThemeContext, previous: MiSportWave) -> MiSportStyle {
     let low = (ctx.s.vehicleBatteryPercent ?? 100) <= 18
     let regen = ctx.signals.hasPower && (ctx.s.vehiclePowerWatts ?? 0.0) < 0.0
     let gear = ctx.signals.hasVehicleGear && ctx.fx.gearMix > 0.02
@@ -264,14 +334,20 @@ private func fwResolveStyle(ctx: DashThemeContext) -> MiSportStyle {
         }
     }
     let navEase = smoothstep(ctx.fx.navMix)
-    let nitroMix = !low && !regen && ctx.fx.navMix <= 0.08 && !isNavigationSessionActive(ctx.s.navigation)
-        ? dClamp(ctx.fx.nitroMix, 0.0, 1.0) : 0.0
-    let high = ctx.signals.hasPower && !regen && !low && !isNavigationSessionActive(ctx.s.navigation) && navEase < 0.08 && outF >= fwHighOutput
-    let hpDotMix = high ? smoothstep((outF - fwHighOutput) / 0.24) * (1.0 - nitroMix) : 0.0
+    let allowed = !low && !isNavigationSessionActive(ctx.s.navigation) && navEase < 0.08
+    let nitroMix = !regen && ctx.fx.navMix <= 0.08 ? dClamp(ctx.fx.nitroMix, 0.0, 1.0) : 0.0
+    // A smoothed power or Nitro reading can outlive the throttle input.
+    // It controls brightness, but cannot launch a new wave on its own.
+    let high = ctx.signals.hasPower && !regen && ctx.power.outputFrac > fwHighOutput && outF >= fwHighOutput
+    let hp = high ? smoothstep((outF - fwHighOutput) / 0.24) : 0.0
+    let emitting = high || (ctx.signals.isNitroActive && !regen && ctx.fx.navMix <= 0.08)
+    let requested = emitting ? hp * (1.0 - nitroMix) + nitroMix : 0.0
+    let dotMix = fwStepWave(ctx, previous, requested, allowed)
+    let hpDotMix = dMax(0.0, dotMix - nitroMix)
     return MiSportStyle(horizonGlow: horizon, coreColor: core, scaleColor: scale,
         fire: fire, accentColor: accent,
         shiftRaw: progress, shiftDir: ctx.fx.gearShiftDirection, modeColor: low ? accent : current.accent,
-        isLowSoc: low, isRegen: regen, hpDotMix: hpDotMix, dotMix: hpDotMix + nitroMix, lowPulse: pulse)
+        isLowSoc: low, isRegen: regen, hpDotMix: hpDotMix, dotMix: dotMix, lowPulse: pulse)
 }
 
 private func fwMakePalette(st: MiSportStyle) -> DashThemePalette {
@@ -596,9 +672,10 @@ private let fwRings = fwLattice()
 // those at the bottom of the ring where the gear normally sits.
 private func fwDrawLEDWave(
     _ c: DashCanvas, _ sp: DashScreenProfile, _ cx: Double, _ cy: Double, _ width: Double,
-    _ top: Double, _ bottom: Double, _ sc: Double, _ wide: Bool, _ mix: Double, _ glow: DashColor, _ phase: Double
+    _ top: Double, _ bottom: Double, _ sc: Double, _ wide: Bool, _ mix: Double, _ glow: DashColor, _ fx: ReactiveThemeState
 ) {
-    if mix <= 0.0019 || bottom - top < 32.0 || width < 64.0 { return }
+    let phase = fx.ambientPhase
+    if phase >= 1.0 || mix <= 0.0019 || bottom - top < 32.0 || width < 64.0 { return }
     let spanW = fwInstrumentWidth(sp, width)
     let reach = spanW * 0.5
     let step = dMax(14.16 * sc, reach / 36.0)
@@ -614,10 +691,11 @@ private func fwDrawLEDWave(
     // into the wings. The incoming ring starts before the old one exits.
     let origin = dMin(wide ? 9.76 : 9.02, height - (wide ? 0.72 : 1.18))
     let travel = edge - 0.92 - origin
-    for n in 0..<(phase > 0.794 ? 2 : 1) {
+    let overlap = fx.railPulsePhase == 0.0 || fx.railPulsePhase > 1.0 + fwDialRecovery
+    for n in 0..<(overlap && phase > 1.0 - fwLead ? 2 : 1) {
         let t = phase - toDouble(n)
         let front = origin + t * dLerp(5.4, travel, smoothstep(t / 0.32))
-        let gain = smoothstep((t + 0.206) / 0.148) * smoothstep((0.979 - t) / 0.096)
+        let gain = fwCrestGain(t)
         if gain < 0.065 { continue }
         let half = t < 0.0 ? 3.36 + 11.0 * t : 3.36 - 1.54 * smoothstep((t - 0.785) / 0.132)
         // The row index is in half-pitches. Bound the lookup before
@@ -704,9 +782,8 @@ private func fwDrawScrollingSpeedBrackets(
     canvas.save()
     if style.hpDotMix > 0.0019 {
         let sp = ctx.screen
-        let phase = ctx.fx.ambientPhase
         fwDrawLEDWave(canvas, sp, midX, midY, sp.width - sp.leftInset - sp.rightInset,
-            dotTop, dial.waveBottom, dial.scale, strLen(dashboardSpeedText(ctx.s)) >= 3, style.hpDotMix, rgba(255.0, 181.0, 20.0), phase)
+            dotTop, dial.waveBottom, dial.scale, strLen(dashboardSpeedText(ctx.s)) >= 3, style.hpDotMix, rgba(255.0, 181.0, 20.0), ctx.fx)
     }
     canvas.translate(dx: midX, dy: midY)
     canvas.scale(sx: sc, sy: sc)
@@ -1766,9 +1843,8 @@ public func drawMiSportUltraTheme(
     reactiveFX: ReactiveThemeState,
     s: TelemetrySnapshot
 ) {
-    // Integrate the rate, not elapsed time times the latest rate. Both passes
-    // read this one clock, including a zero-delay nitro transition.
-    let previousPhase = reactiveFX.ambientPhase
+    let previous = MiSportWave(phase: reactiveFX.ambientPhase, strength: reactiveFX.warpSurge,
+        remaining: reactiveFX.railPulsePhase)
     let ctx = beginReactiveThemeFrame(
         themeKey: "misport_ultra",
         canvas: canvas,
@@ -1782,21 +1858,7 @@ public func drawMiSportUltraTheme(
     let H = sp.height
     let u = m.geomScale
 
-    let st = fwResolveStyle(ctx: ctx)
-    if st.dotMix <= 0.0019 {
-        reactiveFX.ambientPhase = 0.0
-    } else if reactiveFX.didSnap {
-        reactiveFX.ambientPhase = 0.054
-    } else {
-        // About 0.8 s per full sweep. Vary the speed without moving the
-        // wavefront when the driver enters or leaves Nitro.
-        let load = smoothstep((reactiveFX.loadOutFrac - fwHighOutput) / (1.0 - fwHighOutput))
-        let speed = reactiveFX.speedFrac
-        let drive = 1.05 + 0.14 * load + 0.06 * speed
-        let boost = 1.20 + 0.05 * dClamp(s.nitro.intensity, 0.0, 1.0)
-        let rate = dLerp(drive, boost, reactiveFX.nitroMix)
-        reactiveFX.ambientPhase = dRem(previousPhase + reactiveFX.dt * rate, 1.0)
-    }
+    let st = fwResolveStyle(ctx: ctx, previous: previous)
     let pal = fwMakePalette(st: st)
     let breath = 0.93 + 0.07 * dSin(fwPeriodicRad(now: ctx.now, periodSec: 6.5))
 
@@ -1863,7 +1925,7 @@ public func drawMiSportUltraTheme(
 
 // Nitro runs after the host restores the physical ZEEHO viewport.
 public func drawMiSportUltraNitro(canvas: DashCanvas, ctx: NitroEffectContext) {
-    let a = dClamp(ctx.reactiveFX.nitroMix, 0.0, 1.0)
+    let a = dMin(ctx.reactiveFX.warpSurge, ctx.reactiveFX.nitroMix)
     if a < 0.0019 || ctx.reactiveFX.navMix > 0.08 || isNavigationSessionActive(ctx.s.navigation) || (ctx.s.vehicleBatteryPercent ?? 100) <= 18 || (ctx.s.vehiclePowerWatts ?? 0.0) < 0.0 {
         return
     }
@@ -1891,6 +1953,6 @@ public func drawMiSportUltraNitro(canvas: DashCanvas, ctx: NitroEffectContext) {
     // The base pass owns the clock. The immediate (zero-delay) overlay can
     // have activeMix == 1 on its first frame while nitroMix is still easing.
     let glow = mixColor(rgba(255.0, 181.0, 20.0), ctx.scheme.speedGlow, 0.32)
-    fwDrawLEDWave(canvas, sp, mid, cy, w, top, dotBottom, sc, strLen(dashboardSpeedText(ctx.s)) >= 3, a, glow, ctx.reactiveFX.ambientPhase)
+    fwDrawLEDWave(canvas, sp, mid, cy, w, top, dotBottom, sc, strLen(dashboardSpeedText(ctx.s)) >= 3, a, glow, ctx.reactiveFX)
     canvas.restore()
 }
