@@ -20,7 +20,7 @@ import Foundation
 // swiftCase: miSportUltra
 // kotlinCase: MI_SPORT_ULTRA
 // tier: community
-// version: 1.4.10
+// version: 1.4.11
 // name: MiSport Ultra
 // shortTag: 亮金双弧仪表
 // subtitle: SU7 Ultra 风格 · 高能金色点阵 · 氮气加速光浪
@@ -808,15 +808,10 @@ private func fwDrawGearGlyphText(
     st: MiSportStyle,
     alpha: Double
 ) {
-    // Fade the glyph and its outline as the ring crosses them. Both wave
-    // passes share this clock, so switching to Nitro cannot reopen the gap.
+    // Fade once with the combined HP/Nitro envelope. Keep the gear and
+    // its outline dark between successive rings until the effect subsides.
     let cockpit = smoothstep(ctx.fx.navMix) < 0.24
-    var contrast = cockpit ? 0.60 - 0.31 * st.dotMix : 1.0
-    if cockpit && st.dotMix > 0.0019 {
-        let phase = ctx.fx.ambientPhase
-        let between = smoothstep((phase - 0.22) / 0.14) * smoothstep((0.84 - phase) / 0.14)
-        contrast = contrast * dLerp(1.0, between, smoothstep(st.dotMix / 0.55))
-    }
+    let contrast = cockpit ? 0.60 * (1.0 - smoothstep(st.dotMix / 0.25)) : 1.0
     let gMix = dClamp(ctx.fx.gearMix, 0.0, 1.0) * dClamp(alpha, 0.0, 1.0) * contrast
     if !ctx.signals.hasVehicleGear || gMix <= 0.02 {
         return
