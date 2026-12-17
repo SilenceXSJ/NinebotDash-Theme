@@ -20,7 +20,7 @@ import Foundation
 // swiftCase: miSportUltra
 // kotlinCase: MI_SPORT_ULTRA
 // tier: community
-// version: 1.4.9
+// version: 1.4.10
 // name: MiSport Ultra
 // shortTag: 亮金双弧仪表
 // subtitle: SU7 Ultra 风格 · 高能金色点阵 · 氮气加速光浪
@@ -545,7 +545,6 @@ private struct MiSportCell {
     let radius: Double
     let clear: Double
     let wide: Double
-    let gear: Bool
 }
 
 private struct MiSportRow {
@@ -572,7 +571,7 @@ private func fwLattice() -> [MiSportRow] {
         let y = toDouble(j) + 0.5
         for i in 0..<36 {
             let x = toDouble(i) + 0.5
-            let radius = fwLength(x, 0.989 * y)
+            let radius = fwLength(x, y)
             // The three-digit speed is wider and shorter. Soften the
             // corners of both glyph boxes inside the circular aperture.
             let digit = smoothstep(dMax(x - 6.84, y - 4.12) * 1.4)
@@ -581,8 +580,7 @@ private func fwLattice() -> [MiSportRow] {
             let wide = triple * smoothstep((fwLength(x, y * 1.41) - 8.25) * 0.95)
             if clear < 0.065 { first = i + 1 }
             if wide < 0.065 { wideFirst = i + 1 }
-            let gear = x < 2.0 && y > 5.0 && y < 10.0
-            cells.append(MiSportCell(x: x, radius: radius, clear: clear, wide: wide, gear: gear))
+            cells.append(MiSportCell(x: x, radius: radius, clear: clear, wide: wide))
             for _ in cuts.count..<(floorInt(radius * 2.0) + 1) { cuts.append(i) }
         }
         for _ in cuts.count..<88 { cuts.append(36) }
@@ -594,8 +592,8 @@ private func fwLattice() -> [MiSportRow] {
 private let fwRings = fwLattice()
 
 // The envelope is a compact bell. Its radius varies continuously inside
-// each colour band. Four reflected dots share one sample, except for the
-// small opening around the gear below the digits.
+// each colour band. Every sample lights four reflected dots, including
+// those at the bottom of the ring where the gear normally sits.
 private func fwDrawLEDWave(
     _ c: DashCanvas, _ sp: DashScreenProfile, _ cx: Double, _ cy: Double, _ width: Double,
     _ top: Double, _ bottom: Double, _ sc: Double, _ wide: Bool, _ mix: Double, _ glow: DashColor, _ phase: Double
@@ -607,13 +605,18 @@ private func fwDrawLEDWave(
     let height = dMin(13.0, dMin(cy - top, bottom - cy) / step)
     let edge = reach / step
     let rows = floorInt(height + 0.15)
+    // A wide feather on a short panel would erase the top and bottom
+    // rows of the first ring before it reached the edge.
+    let edgeFade = dLerp(1.45, 0.67, (height - 10.5) / 1.5)
     let columns = floorInt(edge + 0.5)
     let batches = [DashPath(), DashPath(), DashPath(), DashPath(), DashPath(), DashPath(), DashPath(), DashPath()]
-    // Begin the next ripple as the current one leaves the viewport.
-    let origin = wide ? 9.76 : 9.02
+    // Start with a closed circle even on shallow screens, then accelerate
+    // into the wings. The incoming ring starts before the old one exits.
+    let origin = dMin(wide ? 9.76 : 9.02, height - (wide ? 0.72 : 1.18))
+    let travel = edge - 0.92 - origin
     for n in 0..<(phase > 0.794 ? 2 : 1) {
         let t = phase - toDouble(n)
-        let front = origin + (t < 0.0 ? 5.4 : edge - 0.92 - origin) * t
+        let front = origin + t * dLerp(5.4, travel, smoothstep(t / 0.32))
         let gain = smoothstep((t + 0.206) / 0.148) * smoothstep((0.979 - t) / 0.096)
         if gain < 0.065 { continue }
         let half = t < 0.0 ? 3.36 + 11.0 * t : 3.36 - 1.54 * smoothstep((t - 0.785) / 0.132)
@@ -626,7 +629,7 @@ private func fwDrawLEDWave(
         let sizeGain = 0.282 + 0.052 * smoothstep((3.36 - half) * 0.95)
         for j in 0..<iMin(rows, floorInt(front + half + 0.6)) {
             let y = toDouble(j) + 0.5
-            let taper = gain * smoothstep((height - y) * 0.67)
+            let taper = gain * smoothstep((height - y) * edgeFade)
             let row = fwRings[j]
             let stop = iMin(columns, row.cuts[high])
             let start = iMin(stop, iMax(row.cuts[low], wide ? row.wideFirst : row.first))
@@ -647,11 +650,9 @@ private func fwDrawLEDWave(
                 let ty = -y - r
                 bin.addRoundedRect(DashRect(x: lx, y: ty, width: size, height: size), r)
                 bin.addRoundedRect(DashRect(x: rx, y: ty, width: size, height: size), r)
-                if !cell.gear {
-                    let by = y - r
-                    bin.addRoundedRect(DashRect(x: lx, y: by, width: size, height: size), r)
-                    bin.addRoundedRect(DashRect(x: rx, y: by, width: size, height: size), r)
-                }
+                let by = y - r
+                bin.addRoundedRect(DashRect(x: lx, y: by, width: size, height: size), r)
+                bin.addRoundedRect(DashRect(x: rx, y: by, width: size, height: size), r)
             }
         }
     }
@@ -807,10 +808,15 @@ private func fwDrawGearGlyphText(
     st: MiSportStyle,
     alpha: Double
 ) {
-    // Leave the compact navigation panel's contrast intact. In the dial,
-    // the unit and gear recede together without dimming the speed itself.
+    // Fade the glyph and its outline as the ring crosses them. Both wave
+    // passes share this clock, so switching to Nitro cannot reopen the gap.
     let cockpit = smoothstep(ctx.fx.navMix) < 0.24
-    let contrast = cockpit ? 0.60 - 0.31 * st.dotMix : 1.0
+    var contrast = cockpit ? 0.60 - 0.31 * st.dotMix : 1.0
+    if cockpit && st.dotMix > 0.0019 {
+        let phase = ctx.fx.ambientPhase
+        let between = smoothstep((phase - 0.22) / 0.14) * smoothstep((0.84 - phase) / 0.14)
+        contrast = contrast * dLerp(1.0, between, smoothstep(st.dotMix / 0.55))
+    }
     let gMix = dClamp(ctx.fx.gearMix, 0.0, 1.0) * dClamp(alpha, 0.0, 1.0) * contrast
     if !ctx.signals.hasVehicleGear || gMix <= 0.02 {
         return
