@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Licensed under the GNU General Public License v3.0 with additional terms under Section 7 (see NOTICE).
 
-// Unofficial derivative by SilenceXSJ, modified 2026-12-16.
+// Unofficial derivative by SilenceXSJ, modified 2026-12-17.
 // Original MiSport 1.1.1 by @Fancy (https://github.com/zyfzsi).
 // https://github.com/zyfzsi/NinebotDash-Themes/blob/b8a203ac35b48ad693da3341b4a0cc5be0e49a32/themes/misport/MiSportTheme.swift
 
@@ -20,11 +20,11 @@ import Foundation
 // swiftCase: miSportUltra
 // kotlinCase: MI_SPORT_ULTRA
 // tier: community
-// version: 1.4.8
+// version: 1.4.9
 // name: MiSport Ultra
 // shortTag: 亮金双弧仪表
 // subtitle: SU7 Ultra 风格 · 高能金色点阵 · 氮气加速光浪
-// description: 基于 @Fancy 的 MiSport 1.1.1 改制的非官方主题。金色点阵随功率、车速和氮气强度向外推进，放大双弧与车速，功率在码表下方居中，回收时转为绿色。电量和电压在右侧显示。底栏显示时钟、胎压和天气，4.3 寸为原车指示灯分区留位。支持导航分屏与自定义壁纸。
+// description: 基于 @Fancy 的 MiSport 1.1.1 改制的非官方主题。高功率或氮气触发时，双弧和刻度淡出，金色点阵从车速中心向外扩散。功率在码表下方居中，回收时转为绿色，电量和电压在右侧显示。4.3 寸采用细弧与单行读数，时钟、胎压和天气避开原车指示灯。支持导航分屏与自定义壁纸。
 // author: @Fancy / SilenceXSJ
 // authorUrl: https://github.com/zyfzsi
 // appearance: dark
@@ -82,7 +82,6 @@ private func fwAxis(_ sp: DashScreenProfile, _ width: Double) -> Double {
 private struct MiSportDial {
     let y: Double
     let scale: Double
-    let waveScale: Double
     let row: Double
     let unit: Double
     let waveBottom: Double
@@ -92,6 +91,12 @@ private func fwDial(_ sp: DashScreenProfile, _ width: Double, _ top: Double, _ b
     let span = fwInstrumentWidth(sp, width)
     let h = bottom - top
     let unit = dMin(span / 348.0, h / 207.0)
+    // The 480 × 272 panel fits voltage beside charge on one line.
+    // Centre the smaller instrument lower, retaining the dock's axis.
+    if sp.id == "4.3inch" {
+        return MiSportDial(y: top + 90.0 * unit, scale: 0.47 * unit,
+            row: bottom - 16.0 * unit, unit: unit, waveBottom: bottom - 31.0 * unit)
+    }
     let row = bottom - 30.0 * unit
     // Leave room above the readouts for the gear, and outside each
     // 208-unit arc for the outward travelling wave.
@@ -99,10 +104,9 @@ private func fwDial(_ sp: DashScreenProfile, _ width: Double, _ top: Double, _ b
     if sp.floatingAnchor == KeepoutAnchor.bottomRight || sp.floatingAnchor == KeepoutAnchor.bottomLeft {
         if let card = sp.floatingKeepout { floor = dMin(floor, card.minY - 2.0 * unit) }
     }
-    // Inset the dial inside the LED field without changing the pitch or
-    // the extent of the wave when the arc tips move away from the edges.
+    // Fit the arc tips while preserving room for the unit and gear.
     let field = dMax(0.1, dMin(span / 592.0, (floor - top - 12.0 * unit) / 245.0))
-    return MiSportDial(y: (floor + top) * 0.5, scale: 0.94 * field, waveScale: field,
+    return MiSportDial(y: (floor + top) * 0.5, scale: 0.94 * field,
         row: row, unit: unit, waveBottom: floor)
 }
 
@@ -478,7 +482,8 @@ private let fwTen = fwTickGrid(132.0, 10)
 private let fwFive = fwTickGrid(132.0, 5)
 
 private func fwDrawScale(_ c: DashCanvas, _ speed: Double, _ low: Bool,
-                         _ sc: Double, _ ink: DashColor, _ a: Double) {
+                         _ sc: Double, _ ink: DashColor, _ a: Double, _ panel: Bool) {
+    if a <= 0.02 { return }
     let step = low ? 5 : 10
     let pitch = low ? 14.8 : 7.4
     let base = floorInt(speed / toDouble(step)) * step
@@ -489,7 +494,7 @@ private func fwDrawScale(_ c: DashCanvas, _ speed: Double, _ low: Bool,
     let span = 104.0
     c.save()
     c.translate(dx: 0.0, dy: offset)
-    c.clipStrokedPath(path: grid, lineWidth: dMax(1.1 / sc, 1.75), cap: DashLineCap.butt, join: DashLineJoin.miter)
+    c.clipStrokedPath(path: grid, lineWidth: panel ? 0.88 / sc : dMax(1.1 / sc, 1.75), cap: DashLineCap.butt, join: DashLineJoin.miter)
     c.fillLinearGradient(rect: DashRect(x: -154.0, y: -span - offset, width: 308.0,
         height: span + dMin(span, speed * pitch + 3.0)), x1: 0.0, y1: -span - offset, x2: 0.0, y2: span - offset,
         colors: [clear, bright, bright, clear], locations: [0.0, 0.16, 0.84, 1.0])
@@ -502,19 +507,21 @@ private func fwDrawScale(_ c: DashCanvas, _ speed: Double, _ low: Bool,
     rod.lineTo(edge, 0.0)
     rod.moveTo(-inner, 0.0)
     rod.lineTo(-edge, 0.0)
-    let lw = dMax(1.8 / sc, 3.0)
-    c.strokePath(path: rod, color: withAlpha(whiteCore, 0.24 * a), lineWidth: lw * 2.2, cap: DashLineCap.butt, join: DashLineJoin.miter)
+    let lw = panel ? 1.1 / sc : dMax(1.8 / sc, 3.0)
+    if !panel {
+        c.strokePath(path: rod, color: withAlpha(whiteCore, 0.24 * a), lineWidth: lw * 2.2, cap: DashLineCap.butt, join: DashLineJoin.miter)
+    }
     c.strokePath(path: rod, color: withAlpha(whiteCore, 0.98 * a), lineWidth: lw, cap: DashLineCap.butt, join: DashLineJoin.miter)
     let number = lightenColor(ink, 0.20)
     for j in 0...3 {
         let k = base + (j - 1) * step
         let y = offset - toDouble(j - 1) * 74.0
         if k >= 0 && dAbs(y) <= 87.0 {
-            let size = k >= 100 ? dMin(17.0, dMax(14.0, 8.0 / sc)) : dMax(16.0, 9.0 / sc)
+            let size = panel ? (k >= 100 ? 6.7 : 7.65) / sc : k >= 100 ? dMin(17.0, dMax(14.0, 8.0 / sc)) : dMax(16.0, 9.0 / sc)
             let col = withAlpha(number, a * (1.0 - 0.62 * y * y / 7569.0))
             let near = dAbs(y) < size * 0.68
             if near {
-                let black = rgba(0.0, 0.0, 0.0, 0.98)
+                let black = rgba(0.0, 0.0, 0.0, 0.98 * a)
                 c.setShadow(blur: 6.0, color: black)
                 c.drawText(text: "\(k)", x: -175.0, y: y, size: size, weight: DashFontWeight.bold, color: black,
                     align: DashTextAlign.center, monoDigits: true, strokeColor: black, strokeWidthPercent: -17.0)
@@ -530,118 +537,141 @@ private func fwDrawScale(_ c: DashCanvas, _ speed: Double, _ low: Bool,
     }
 }
 
-// Unitless coefficients for a quadrant. A taller dial leaves narrower wings,
-// so use more rows and a shorter distance between crests on those screens.
-// Only phase and light falloff follow the rim. The LEDs stay on a square grid.
+// Fixed square grid about the speed readout, in LED pitches. Cache the
+// quadrant once. Each row indexes the first column at each radius so the
+// VM only traverses the narrow annulus lit by the current wavefront.
 private struct MiSportCell {
     let x: Double
-    let angle: Double
-    let aperture: Double
+    let radius: Double
+    let clear: Double
+    let wide: Double
+    let gear: Bool
 }
 
-private func fwLattice(_ narrow: Bool) -> [[MiSportCell]] {
-    var result: [[MiSportCell]] = []
-    let rows = narrow ? 12 : 11
-    let first = narrow ? 16 : 9
-    let last = narrow ? 26 : 20
-    let center = narrow ? 9.8 : 0.0
-    let rim = narrow ? 28.6 : 9.1
-    let period = narrow ? 5.2 : 7.5
-    for j in 0..<rows {
-        var row: [MiSportCell] = []
-        let y = (toDouble(j) + 0.5) * 0.96
-        for i in first..<last {
+private struct MiSportRow {
+    let cells: [MiSportCell]
+    let cuts: [Int]
+    let first: Int
+    let wideFirst: Int
+}
+
+private func fwLength(_ x: Double, _ y: Double) -> Double {
+    let sq = x * x + y * y
+    var d = dMax(x, dAbs(y))
+    for _ in 0..<4 { d = 0.5 * (d + sq / d) }
+    return d
+}
+
+private func fwLattice() -> [MiSportRow] {
+    var rows: [MiSportRow] = []
+    for j in 0..<13 {
+        var cells: [MiSportCell] = []
+        var cuts: [Int] = []
+        var first = 0
+        var wideFirst = 0
+        let y = toDouble(j) + 0.5
+        for i in 0..<36 {
             let x = toDouble(i) + 0.5
-            let dx = x + center
-            let sq = dx * dx + y * y
-            var dist = dx
-            for _ in 0..<5 { dist = 0.5 * (dist + sq / dist) }
-            let feather = smoothstep((dist - rim) * (narrow ? 0.55 : 0.36))
-            let edge = smoothstep((toDouble(last) - x) * (narrow ? 0.49 : 0.36))
-            let angle = (dist - rim - (narrow ? 2.3 : 2.8)) * 2.0 * DASH_PI / period
-            row.append(MiSportCell(x: x, angle: angle, aperture: feather * edge))
+            let radius = fwLength(x, 0.989 * y)
+            // The three-digit speed is wider and shorter. Soften the
+            // corners of both glyph boxes inside the circular aperture.
+            let digit = smoothstep(dMax(x - 6.84, y - 4.12) * 1.4)
+            let triple = smoothstep(dMax(x - 7.90, y - 3.16) * 1.55)
+            let clear = digit * smoothstep((fwLength(x, y * 1.19) - 7.15) * 0.94)
+            let wide = triple * smoothstep((fwLength(x, y * 1.41) - 8.25) * 0.95)
+            if clear < 0.065 { first = i + 1 }
+            if wide < 0.065 { wideFirst = i + 1 }
+            let gear = x < 2.0 && y > 5.0 && y < 10.0
+            cells.append(MiSportCell(x: x, radius: radius, clear: clear, wide: wide, gear: gear))
+            for _ in cuts.count..<(floorInt(radius * 2.0) + 1) { cuts.append(i) }
         }
-        result.append(row)
+        for _ in cuts.count..<88 { cuts.append(36) }
+        rows.append(MiSportRow(cells: cells, cuts: cuts, first: first, wideFirst: wideFirst))
     }
-    return result
+    return rows
 }
 
-private let fwTallCells = fwLattice(true)
-private let fwWideCells = fwLattice(false)
+private let fwRings = fwLattice()
 
-// Work in square LED pitches. Four reflected cells share one continuous
-// wave sample. Apply the aperture before colour selection in both passes.
-// Stroke the same round paths concentrically, then fill the smaller cores.
-// This gives both software renderers the same penumbra without setShadow.
+// The envelope is a compact bell. Its radius varies continuously inside
+// each colour band. Four reflected dots share one sample, except for the
+// small opening around the gear below the digits.
 private func fwDrawLEDWave(
     _ c: DashCanvas, _ sp: DashScreenProfile, _ cx: Double, _ cy: Double, _ width: Double,
-    _ top: Double, _ bottom: Double, _ sc: Double, _ mix: Double, _ glow: DashColor, _ phase: Double
+    _ top: Double, _ bottom: Double, _ sc: Double, _ wide: Bool, _ mix: Double, _ glow: DashColor, _ phase: Double
 ) {
     if mix <= 0.0019 || bottom - top < 32.0 || width < 64.0 { return }
     let spanW = fwInstrumentWidth(sp, width)
-    let span = dMin(cy - top, bottom - cy)
     let reach = spanW * 0.5
-    let narrow = reach < 334.0 * sc
-    let grid = narrow ? fwTallCells : fwWideCells
-    let step = narrow ? reach / 26.0 : dMin(reach / 20.0, (reach - 212.0 * sc) / 11.0)
-    if span < 2.0 || step < 1.0 { return }
-    let inset = narrow ? 0.0 : reach / step - 20.0
-    let height = dMin(narrow ? 12.3 : 11.3, span / step)
-    let rows = floorInt(height + 0.5)
-    let gain = narrow ? 0.252 : 0.205
-    let front = phase + 0.32 * (1.0 - dCos(phase))
+    let step = dMax(14.16 * sc, reach / 36.0)
+    let height = dMin(13.0, dMin(cy - top, bottom - cy) / step)
+    let edge = reach / step
+    let rows = floorInt(height + 0.15)
+    let columns = floorInt(edge + 0.5)
     let batches = [DashPath(), DashPath(), DashPath(), DashPath(), DashPath(), DashPath(), DashPath(), DashPath()]
-    for j in 0..<rows {
-        let y = toDouble(j) + 0.5
-        let taper = smoothstep((height - y + 0.12) * 0.59)
-        for cell in grid[j] {
-            let x = cell.x + inset
-            let env = taper * cell.aperture
-            let e = env * (0.61 + 0.39 * dCos(cell.angle - front))
-            // Reserve the platinum tier for the innermost 1–2 columns.
-            let bin = batches[floorInt(e * 7.48)]
-            // Radius follows the unquantized signal throughout all eight
-            // colour bands, including the transition into the white tip.
-            let r = 0.054 + e * gain
-            let size = r + r
-            let lx = -x - r
-            let ty = -y - r
-            let by = y - r
-            bin.addRoundedRect(DashRect(x: lx, y: ty, width: size, height: size), r)
-            bin.addRoundedRect(DashRect(x: lx, y: by, width: size, height: size), r)
-            let rx = x - r
-            bin.addRoundedRect(DashRect(x: rx, y: ty, width: size, height: size), r)
-            bin.addRoundedRect(DashRect(x: rx, y: by, width: size, height: size), r)
+    // Begin the next ripple as the current one leaves the viewport.
+    let origin = wide ? 9.76 : 9.02
+    for n in 0..<(phase > 0.794 ? 2 : 1) {
+        let t = phase - toDouble(n)
+        let front = origin + (t < 0.0 ? 5.4 : edge - 0.92 - origin) * t
+        let gain = smoothstep((t + 0.206) / 0.148) * smoothstep((0.979 - t) / 0.096)
+        if gain < 0.065 { continue }
+        let half = t < 0.0 ? 3.36 + 11.0 * t : 3.36 - 1.54 * smoothstep((t - 0.785) / 0.132)
+        // The row index is in half-pitches. Bound the lookup before
+        // squaring the bell so its negative tail cannot light up again.
+        let window = dMin(half - 0.34, half * (0.865 - 0.28 * (1.0 - gain) * (1.0 - gain)))
+        let low = iMax(0, floorInt((front - window) * 2.0))
+        let high = floorInt((front + window) * 2.0) + 1
+        let inv = 1.0 / half
+        let sizeGain = 0.282 + 0.052 * smoothstep((3.36 - half) * 0.95)
+        for j in 0..<iMin(rows, floorInt(front + half + 0.6)) {
+            let y = toDouble(j) + 0.5
+            let taper = gain * smoothstep((height - y) * 0.67)
+            let row = fwRings[j]
+            let stop = iMin(columns, row.cuts[high])
+            let start = iMin(stop, iMax(row.cuts[low], wide ? row.wideFirst : row.first))
+            let cells = row.cells
+            for i in start..<stop {
+                let cell = cells[i]
+                let x = cell.x
+                let z = (cell.radius - front) * inv
+                let bell = 1.0 - z * z
+                var e = bell * bell * taper * (wide ? cell.wide : cell.clear)
+                if x > edge - 2.57 { e = e * smoothstep((edge - x) * 0.39) }
+                if e < 0.066 { continue }
+                let bin = batches[floorInt(e * 7.49)]
+                let r = 0.070 + e * sizeGain
+                let size = r + r
+                let lx = -x - r
+                let rx = x - r
+                let ty = -y - r
+                bin.addRoundedRect(DashRect(x: lx, y: ty, width: size, height: size), r)
+                bin.addRoundedRect(DashRect(x: rx, y: ty, width: size, height: size), r)
+                if !cell.gear {
+                    let by = y - r
+                    bin.addRoundedRect(DashRect(x: lx, y: by, width: size, height: size), r)
+                    bin.addRoundedRect(DashRect(x: rx, y: by, width: size, height: size), r)
+                }
+            }
         }
     }
-
     c.save()
-    c.clipRect(rect: DashRect(x: cx - spanW * 0.5, y: top, width: spanW, height: bottom - top))
+    c.clipRect(rect: DashRect(x: cx - reach, y: top, width: spanW, height: bottom - top))
     c.translate(dx: cx, dy: cy)
     c.scale(sx: step, sy: step)
-    // Compensate source-over attenuation during a two-pass handoff.
+    // Compensate source-over attenuation during the HP / Nitro handoff.
     let a = mix * (1.0 + 0.46 * (1.0 - mix))
-    let orange = rgba(255.0, 112.0, 4.0)
-    let colors = [rgba(157.0, 88.0, 31.0, 0.27 * a), rgba(194.0, 113.0, 28.0, 0.40 * a),
-        rgba(232.0, 131.0, 13.0, 0.62 * a), rgba(255.0, 156.0, 21.0, 0.73 * a),
-        withAlpha(mixColor(glow, rgba(255.0, 184.0, 31.0), 0.65), 0.83 * a), withAlpha(mixColor(glow, ultraYellow, 0.57), 0.90 * a),
-        rgba(255.0, 225.0, 96.0, 0.96 * a), rgba(255.0, 245.0, 167.0, a)]
-    let bloom = DashPath()
-    for i in 4..<8 { bloom.addPath(batches[i]) }
-    c.strokePath(path: bloom, color: rgba(255.0, 146.0, 10.0, 0.095 * a), lineWidth: 0.315,
-        cap: DashLineCap.round, join: DashLineJoin.round)
+    let colors = [rgba(191.0, 136.0, 31.0, 0.12 * a), rgba(213.0, 160.0, 37.0, 0.24 * a),
+        rgba(225.0, 180.0, 46.0, 0.39 * a), rgba(232.0, 197.0, 63.0, 0.53 * a),
+        withAlpha(mixColor(glow, rgba(239.0, 212.0, 85.0), 0.76), 0.67 * a),
+        withAlpha(mixColor(glow, rgba(246.0, 228.0, 113.0), 0.84), 0.78 * a),
+        rgba(250.0, 237.0, 136.0, 0.90 * a), rgba(255.0, 250.0, 167.0, a)]
     for i in 0..<8 {
         let p = batches[i]
         if i >= 3 {
-            let brightness = (toDouble(i) - 2.0) * a
-            c.strokePath(path: p, color: withAlpha(orange, 0.015 * brightness), lineWidth: 0.48,
-                cap: DashLineCap.round, join: DashLineJoin.round)
-            c.strokePath(path: p, color: withAlpha(glow, 0.056 * brightness), lineWidth: 0.184,
-                cap: DashLineCap.round, join: DashLineJoin.round)
-        }
-        if i >= 6 {
-            c.strokePath(path: p, color: withAlpha(ultraYellow, a * (i == 6 ? 0.16 : 0.29)),
-                lineWidth: 0.077, cap: DashLineCap.round, join: DashLineJoin.round)
+            let strength = toDouble(i) / 7.0
+            c.strokePath(path: p, color: rgba(255.0, 228.0, 87.0, 0.095 * strength * strength * a),
+                lineWidth: 0.10 + strength * 0.25, cap: DashLineCap.round, join: DashLineJoin.round)
         }
         c.fillPath(path: p, color: colors[i])
     }
@@ -655,6 +685,7 @@ private func fwDrawScrollingSpeedBrackets(
 ) {
     let midY = dial.y
     let sc = dial.scale
+    let panel = ctx.screen.id == "4.3inch"
     let v = 208.0
     let r = 320.0
     let cx = r - v
@@ -672,9 +703,9 @@ private func fwDrawScrollingSpeedBrackets(
     canvas.save()
     if style.hpDotMix > 0.0019 {
         let sp = ctx.screen
-        let phase = ctx.fx.ambientPhase * 2.0 * DASH_PI
+        let phase = ctx.fx.ambientPhase
         fwDrawLEDWave(canvas, sp, midX, midY, sp.width - sp.leftInset - sp.rightInset,
-            dotTop, dial.waveBottom, dial.waveScale, style.hpDotMix, rgba(255.0, 181.0, 20.0), phase)
+            dotTop, dial.waveBottom, dial.scale, strLen(dashboardSpeedText(ctx.s)) >= 3, style.hpDotMix, rgba(255.0, 181.0, 20.0), phase)
     }
     canvas.translate(dx: midX, dy: midY)
     canvas.scale(sx: sc, sy: sc)
@@ -685,9 +716,9 @@ private func fwDrawScrollingSpeedBrackets(
     let wingAlpha = a * focus * focus * wings
     fwWingPair(canvas, v, v + (limit / sc - v) * 0.96, sc, mixColor(hot, style.horizonGlow, 0.17), core, wingAlpha)
     fwInnerGlow(canvas, v, r, down ? mixColor(arc, tint, 0.31) : arc, (0.26 + 0.09 * load) * a * focus)
-    let line = a * (1.0 - 0.57 * style.dotMix)
-    let width = dMax(3.0 / sc, 4.8)
-    fwArcPair(canvas, cx, r, -22.5, 22.5, withAlpha(arc, 0.22 * a * focus), width * 2.0)
+    let line = a * (1.0 - 0.924 * style.dotMix)
+    let width = panel ? 1.2 / sc : dMax(3.0 / sc, 4.8)
+    fwArcPair(canvas, cx, r, -22.5, 22.5, withAlpha(arc, (panel ? 0.105 : 0.22) * a * focus), width * 2.0)
     fwArcPair(canvas, cx, r, -22.5, 22.5, withAlpha(arc, 0.94 * line), width)
     fwArcPair(canvas, cx, r, -8.0, 8.0, withAlpha(style.coreColor, 0.72 * line), 1.4)
     if load > 0.0 {
@@ -699,11 +730,11 @@ private func fwDrawScrollingSpeedBrackets(
             fwArcPair(canvas, cx, r, start, end, withAlpha(tint, a * strength * 0.48 * focus), width * 2.0)
             fwArcPair(canvas, cx, r, start, end, withAlpha(tint, a * strength), width * 1.28)
         }
-        fwArcPair(canvas, cx, r, start, end, withAlpha(down ? rgba(200.0, 255.0, 232.0) : core, line), dMax(1.8 / sc, 2.6))
-        fwArcTip(canvas, cx, r, down ? start : end, 4.8, whiteCore, dMax(1.1 / sc, 1.4))
+        fwArcPair(canvas, cx, r, start, end, withAlpha(down ? rgba(200.0, 255.0, 232.0) : core, line), panel ? 1.10 / sc : dMax(1.8 / sc, 2.6))
+        fwArcTip(canvas, cx, r, down ? start : end, 4.8, withAlpha(whiteCore, line), dMax(1.1 / sc, 1.4))
     }
-    if peak > 0.0 { fwArcTip(canvas, cx, r, peak * 22.5, 5.5, whiteCore, dMax(1.0 / sc, 1.2)) }
-    fwDrawScale(canvas, speedVal, ctx.s.maxScaleKmh <= 35.0, sc, style.scaleColor, alpha * (1.0 - 0.45 * style.dotMix))
+    if peak > 0.0 { fwArcTip(canvas, cx, r, peak * 22.5, 5.5, withAlpha(whiteCore, line), dMax(1.0 / sc, 1.2)) }
+    fwDrawScale(canvas, speedVal, ctx.s.maxScaleKmh <= 35.0, sc, style.scaleColor, alpha * (1.0 - 0.982 * style.dotMix), panel)
     canvas.restore()
 }
 
@@ -776,7 +807,11 @@ private func fwDrawGearGlyphText(
     st: MiSportStyle,
     alpha: Double
 ) {
-    let gMix = dClamp(ctx.fx.gearMix, 0.0, 1.0) * dClamp(alpha, 0.0, 1.0)
+    // Leave the compact navigation panel's contrast intact. In the dial,
+    // the unit and gear recede together without dimming the speed itself.
+    let cockpit = smoothstep(ctx.fx.navMix) < 0.24
+    let contrast = cockpit ? 0.60 - 0.31 * st.dotMix : 1.0
+    let gMix = dClamp(ctx.fx.gearMix, 0.0, 1.0) * dClamp(alpha, 0.0, 1.0) * contrast
     if !ctx.signals.hasVehicleGear || gMix <= 0.02 {
         return
     }
@@ -790,9 +825,9 @@ private func fwDrawGearGlyphText(
         ? withAlpha(st.modeColor, (0.35 + 0.45 * shiftPulse) * gMix)
         : withAlpha(st.modeColor, 0.26 * gMix)
 
-    if smoothstep(ctx.fx.navMix) < 0.24 && ctx.screen.id != "5inch" && ctx.screen.id != "4.3inch" {
+    if cockpit && ctx.screen.id != "5inch" && ctx.screen.id != "4.3inch" {
         canvas.drawArc(cx: cx, cy: cy, radius: fontSize * 0.85, startDeg: 130.0, endDeg: 410.0,
-            color: withAlpha(lightenColor(st.modeColor, 0.54), 0.82 * gMix),
+            color: withAlpha(lightenColor(st.modeColor, 0.54), 0.40 * gMix * (1.0 - st.dotMix)),
             lineWidth: dMax(1.1, fontSize * 0.054), cap: DashLineCap.butt)
     }
     fwDrawWideText(
@@ -806,7 +841,7 @@ private func fwDrawGearGlyphText(
         color: baseCol,
         align: DashTextAlign.center,
         monoDigits: true,
-        glowColor: glowCol
+        glowColor: cockpit ? nil : glowCol
     )
 }
 
@@ -952,12 +987,14 @@ private func fwWeather(_ c: DashCanvas, _ ctx: DashThemeContext, _ edge: Double,
 private func fwBatteryStack(_ c: DashCanvas, _ ctx: DashThemeContext, _ st: MiSportStyle,
                             _ mid: Double, _ row: Double, _ unit: Double) {
     let voltage = ctx.battery.voltageText
+    let panel = ctx.screen.id == "4.3inch"
     if let pct = ctx.battery.percent {
         let tint = st.isLowSoc ? rgba(255.0, 76.0, 70.0, st.lowPulse) : kineticEmerald
-        let y = row - (voltage == nil ? 0.0 : 11.0 * unit)
+        let y = row - (panel || voltage == nil ? 0.0 : 11.0 * unit)
         let pt = (pct >= 100 ? 20.0 : 22.0) * unit
         let s = pt * 0.05
-        let x = mid - pt * (1.22 + 0.33 * toDouble(strLen(ctx.battery.percentText) - 1))
+        let center = panel && voltage != nil ? mid - 23.0 : mid
+        let x = center - pt * (1.22 + 0.33 * toDouble(strLen(ctx.battery.percentText) - 1))
         let frame = DashPath()
         frame.addRoundedRect(DashRect(x: x, y: y - 6.3 * s, width: 21.0 * s, height: 12.6 * s), 2.6 * s)
         frame.moveTo(x + 24.0 * s, y - 1.8 * s)
@@ -968,15 +1005,16 @@ private func fwBatteryStack(_ c: DashCanvas, _ ctx: DashThemeContext, _ st: MiSp
                 width: dMax(1.0, 16.0 * s * ctx.fx.batFrac), height: 7.6 * s), color: tint)
         }
         c.drawText(text: ctx.battery.percentText, x: x + 1.55 * pt, y: y, size: pt,
-            weight: DashFontWeight.heavy, color: st.isLowSoc ? tint : whiteCore, align: DashTextAlign.left, monoDigits: true)
+            weight: panel ? DashFontWeight.bold : DashFontWeight.heavy, color: st.isLowSoc ? tint : whiteCore, align: DashTextAlign.left, monoDigits: true)
     }
     if let volts = voltage {
-        c.drawText(text: volts, x: mid, y: row + (ctx.battery.percent == nil ? 0.0 : 14.0 * unit),
+        let paired = panel && ctx.battery.percent != nil
+        c.drawText(text: volts, x: paired ? mid + 27.0 : mid, y: row + (panel || ctx.battery.percent == nil ? 0.0 : 14.0 * unit),
             size: 19.0 * unit, weight: DashFontWeight.bold, color: titanium, align: DashTextAlign.center, monoDigits: true)
     }
 }
 
-private func fwRange(_ c: DashCanvas, _ km: Double, _ x: Double, _ y: Double, _ size: Double, _ room: Double) {
+private func fwRange(_ c: DashCanvas, _ km: Double, _ x: Double, _ y: Double, _ size: Double, _ room: Double, _ compact: Bool) {
     let value = "\(roundInt(dMax(0.0, km)))"
     let digits = 0.69 * toDouble(strLen(value))
     let pt = dMin(size, room / (2.54 + digits))
@@ -989,7 +1027,7 @@ private func fwRange(_ c: DashCanvas, _ km: Double, _ x: Double, _ y: Double, _ 
     pin.close()
     c.strokePath(path: pin, color: titanium, lineWidth: dMax(1.35, pt * 0.09), cap: DashLineCap.round, join: DashLineJoin.round)
     c.fillCircle(cx: x + 0.40 * pt, cy: y - 0.11 * pt, radius: 0.12 * pt, color: titanium)
-    c.drawText(text: value, x: x + 1.12 * pt, y: y, size: pt, weight: DashFontWeight.heavy,
+    c.drawText(text: value, x: x + 1.12 * pt, y: y, size: pt, weight: compact ? DashFontWeight.bold : DashFontWeight.heavy,
         color: whiteCore, align: DashTextAlign.left, monoDigits: true)
     c.drawText(text: "km", x: x + (1.19 + digits) * pt, y: y + 0.11 * pt,
         size: 0.69 * pt, weight: DashFontWeight.bold, color: titanium, align: DashTextAlign.left)
@@ -1011,8 +1049,8 @@ private func fwTrip(_ c: DashCanvas, _ ctx: DashThemeContext, _ x: Double,
     road.lineTo(x + r, y + r * 0.77)
     c.strokePath(path: road, color: titanium, lineWidth: dMax(1.4, r * 0.18), cap: DashLineCap.round, join: DashLineJoin.round)
     let left = x + 1.37 * pt
-    c.drawText(text: value, x: left, y: y, size: pt, weight: DashFontWeight.heavy,
-               color: whiteCore, align: DashTextAlign.left, monoDigits: true)
+    c.drawText(text: value, x: left, y: y, size: pt,
+               weight: ctx.screen.id == "4.3inch" ? DashFontWeight.bold : DashFontWeight.heavy, color: whiteCore, align: DashTextAlign.left, monoDigits: true)
     c.drawText(text: "km", x: left + (0.67 * toDouble(strLen(value)) - 0.16) * pt,
                y: y + pt * 0.11, size: 0.68 * pt, weight: DashFontWeight.bold,
                color: titanium, align: DashTextAlign.left)
@@ -1336,12 +1374,12 @@ private func fwPanelWheel(_ c: DashCanvas, _ tag: String, _ bar: Double?, _ temp
     let warn = p < 1.85 || p > 3.10 || t >= 52.0
     let color = danger ? pal.accentDanger : (warn ? pal.accentWarn : whiteCore)
     let label = bar == nil ? tag : tag + " " + fmt1(p)
-    let size = dMin(14.0, 64.0 / toDouble(strLen(label)))
-    c.drawText(text: label, x: x, y: temp == nil ? y : y - 6.6, size: size,
-        weight: DashFontWeight.heavy, color: withAlpha(color, alpha), align: DashTextAlign.center, monoDigits: true)
+    let size = dMin(9.52, 64.0 / toDouble(strLen(label)))
+    c.drawText(text: label, x: x, y: temp == nil ? y : y - 5.4, size: size,
+        weight: DashFontWeight.bold, color: withAlpha(color, alpha), align: DashTextAlign.center, monoDigits: true)
     if let degrees = temp {
         let value = "\(roundInt(degrees))°C"
-        c.drawText(text: value, x: x, y: y + 7.2, size: dMin(12.0, 63.0 / toDouble(strLen(value))),
+        c.drawText(text: value, x: x, y: y + 5.8, size: dMin(8.96, 63.0 / toDouble(strLen(value))),
             weight: DashFontWeight.bold, color: withAlpha(t >= 52.0 ? color : titanium, alpha),
             align: DashTextAlign.center, monoDigits: true)
     }
@@ -1356,14 +1394,14 @@ private func fwPanelFooter(_ c: DashCanvas, _ ctx: DashThemeContext, _ pal: Dash
     let showTires = hasPriorityTirePressure(ctx)
     c.save()
     c.clipRect(rect: DashRect(x: 8.0, y: 237.0, width: 154.0, height: 34.0))
-    c.drawText(text: snapshotClockText(ctx.s), x: 10.0, y: y, size: 16.0,
-        weight: DashFontWeight.heavy, color: pal.textPrimary, align: DashTextAlign.left, monoDigits: true)
+    c.drawText(text: snapshotClockText(ctx.s), x: 35.0, y: y, size: 11.2,
+        weight: DashFontWeight.bold, color: pal.textPrimary, align: DashTextAlign.center, monoDigits: true)
     if showTires {
         fwPanelWheel(c, "F", tires.frontPressureBar, tires.frontTemperatureC, 104.0, y, ctx.fx.tireMix, pal)
     } else {
         let deg = iMax(0, roundInt(ctx.s.headingDegrees)) % 360
         c.drawText(text: "\(ctx.s.compassLabel)  \(fmtDeg3(toDouble(deg)))°",
-            x: 115.0, y: y, size: 13.0, weight: DashFontWeight.bold,
+            x: 104.0, y: y, size: 9.52, weight: DashFontWeight.bold,
             color: pal.textSecondary, align: DashTextAlign.center, monoDigits: true)
     }
     c.restore()
@@ -1375,7 +1413,7 @@ private func fwPanelFooter(_ c: DashCanvas, _ ctx: DashThemeContext, _ pal: Dash
     }
     c.save()
     c.clipRect(rect: DashRect(x: 302.0, y: 237.0, width: 73.0, height: 34.0))
-    fwWeather(c, ctx, 303.5, y, 16.0, 70.0, false)
+    fwWeather(c, ctx, 303.5, y, 11.2, 70.0, false)
     c.restore()
 }
 
@@ -1386,6 +1424,10 @@ private func fwDrawBottomHairlineBar(
     ctx: DashThemeContext, pal: DashThemePalette, hasWallpaper: Bool
 ) {
     let m = ctx.metrics
+    if ctx.screen.id == "4.3inch" {
+        if !hasWallpaper { fwBeam(canvas, 10.0, lineY - 1.0, 460.0, 1.0, withAlpha(whiteCore, 0.24)) }
+        return
+    }
     let y = lineY + h * 0.5
     if !hasWallpaper {
         let anchor = ctx.screen.floatingAnchor
@@ -1440,7 +1482,8 @@ private func fwCenteredPower(_ c: DashCanvas, _ ctx: DashThemeContext, _ st: MiS
     let x = half * pt
     if watts { fwPowerMark(c, mid - x - 0.56 * pt, row, 0.88 * pt, reverse) }
     fwDrawWideText(canvas: c, text: value, x: mid, y: row, stretchX: 1.035, size: pt,
-        weight: DashFontWeight.heavy, color: reverse ? kineticEmerald : whiteCore,
+        weight: ctx.screen.id == "4.3inch" ? DashFontWeight.bold : DashFontWeight.heavy,
+        color: reverse ? kineticEmerald : whiteCore,
         align: DashTextAlign.center, monoDigits: true)
     c.drawText(text: watts ? "W" : "G", x: mid + x + 0.11 * pt, y: row + 0.10 * pt,
         size: 0.66 * pt, weight: DashFontWeight.bold, color: reverse ? kineticEmerald : titanium, align: DashTextAlign.left)
@@ -1454,6 +1497,16 @@ private func fwCruiseReadings(_ c: DashCanvas, _ ctx: DashThemeContext, _ st: Mi
     let side = 18.0 * u
     let range = ctx.s.vehicleRangeKm
     let battery = ctx.battery.percent != nil || ctx.battery.voltageText != nil
+    if sp.id == "4.3inch" {
+        fwTrip(c, ctx, 30.0, y, 9.2, 61.0)
+        fwCenteredPower(c, ctx, st, mid, y, 15.47, 40.0)
+        if let km = range { fwRange(c, km, 275.0, y, 9.94, 58.0, true) }
+        if battery {
+            fwDivider(c, 347.0, y - 10.0, y + 10.0, titanium)
+            fwBatteryStack(c, ctx, st, 413.0, y, 0.555)
+        }
+        return
+    }
     let e = dMin(mid - left, right - mid)
     let powerRoom = dMin(72.0 * u, 0.48 * e)
     fwCenteredPower(c, ctx, st, mid, y, 28.0 * u, powerRoom)
@@ -1469,7 +1522,7 @@ private func fwCruiseReadings(_ c: DashCanvas, _ ctx: DashThemeContext, _ st: Mi
         if (rightDock || leftDock) && free >= 23.0 * u && card.width >= 90.0 * u {
             if rightDock {
                 fwTrip(c, ctx, left, y, side, before - left)
-                if let km = range { fwRange(c, km, after + 5.0 * u, y, side, card.minX - after - 10.0 * u) }
+                if let km = range { fwRange(c, km, after + 5.0 * u, y, side, card.minX - after - 10.0 * u, false) }
                 if battery {
                     fwDivider(c, card.minX, y - 26.0 * u, y + 26.0 * u, titanium)
                     fwBatteryStack(c, ctx, st, card.midX, y, u)
@@ -1477,7 +1530,7 @@ private func fwCruiseReadings(_ c: DashCanvas, _ ctx: DashThemeContext, _ st: Mi
             } else {
                 fwTrip(c, ctx, left, y, side, card.maxX - left - gap)
                 fwDivider(c, card.maxX, y - 26.0 * u, y + 26.0 * u, titanium)
-                if let km = range { fwRange(c, km, card.maxX + gap, y, side, before - card.maxX - gap) }
+                if let km = range { fwRange(c, km, card.maxX + gap, y, side, before - card.maxX - gap, false) }
                 fwBatteryStack(c, ctx, st, right - 46.0 * u, y, u)
             }
             return
@@ -1490,9 +1543,9 @@ private func fwCruiseReadings(_ c: DashCanvas, _ ctx: DashThemeContext, _ st: Mi
     fwTrip(c, ctx, left, y - (both ? 11.0 * u : 0.0), side, before - left)
     if let km = range {
         if battery {
-            fwRange(c, km, left + 2.0 * u, y + 13.0 * u, 16.0 * u, before - left - gap)
+            fwRange(c, km, left + 2.0 * u, y + 13.0 * u, 16.0 * u, before - left - gap, false)
         } else {
-            fwRange(c, km, right - 78.0 * fit, y, side, 78.0 * fit)
+            fwRange(c, km, right - 78.0 * fit, y, side, 78.0 * fit, false)
         }
     }
     fwBatteryStack(c, ctx, st, right - 47.0 * fit, y, fit)
@@ -1515,8 +1568,8 @@ private func fwCruise(_ c: DashCanvas, _ ctx: DashThemeContext, _ st: MiSportSty
         size: pt, weight: DashFontWeight.heavy, color: whiteCore, align: DashTextAlign.center,
         monoDigits: true, glowColor: fwSpeedGlow(ctx, st))
     if wallpaper { c.clearShadow() }
-    c.drawText(text: "km/h", x: mid, y: y + pt * 0.515, size: dMax(11.5, sc * 17.5),
-        weight: DashFontWeight.semibold, color: rgba(226.0, 236.0, 248.0, 0.88),
+    c.drawText(text: "km/h", x: mid, y: y + pt * 0.515, size: sp.id == "4.3inch" ? 10.0 : dMax(11.5, sc * 17.5),
+        weight: DashFontWeight.semibold, color: rgba(226.0, 236.0, 248.0, 0.61 - 0.28 * st.dotMix),
         align: DashTextAlign.center, kern: 0.8 * sc)
     if ctx.signals.hasVehicleGear && ctx.fx.gearMix > 0.02 {
         let gearPt = dClamp(sc * 34.0, 13.0, 30.0)
@@ -1525,7 +1578,7 @@ private func fwCruise(_ c: DashCanvas, _ ctx: DashThemeContext, _ st: MiSportSty
         fwDrawGearGlyphText(canvas: c, cx: mid, cy: gearY, fontSize: gearPt, ctx: ctx, st: st, alpha: 1.0)
     }
     fwDrawScrollingSpeedBrackets(canvas: c, ctx: ctx, midX: mid, dial: dial,
-        speedVal: dMax(0.0, ctx.s.speedKmh), style: st, limit: span * 0.5 - gutter,
+        speedVal: dMax(0.0, ctx.s.speedKmh), style: st, limit: (span * 0.5 - gutter) * (sp.id == "4.3inch" ? 0.85 : 1.0),
         dotTop: top, alpha: 1.0)
 
     var left = sp.leftInset + gutter
@@ -1732,14 +1785,14 @@ public func drawMiSportUltraTheme(
     if st.dotMix <= 0.0019 {
         reactiveFX.ambientPhase = 0.0
     } else if reactiveFX.didSnap {
-        reactiveFX.ambientPhase = sp.floatingKeepout != nil ? 0.06 : 0.34
+        reactiveFX.ambientPhase = 0.054
     } else {
-        // The LED band covers only part of the display radius. Scale the
-        // cadence to this shorter run, and use the host's filtered inputs.
+        // About 0.8 s per full sweep. Vary the speed without moving the
+        // wavefront when the driver enters or leaves Nitro.
         let load = smoothstep((reactiveFX.loadOutFrac - fwHighOutput) / (1.0 - fwHighOutput))
         let speed = reactiveFX.speedFrac
-        let drive = 1.22 + 0.56 * load + 0.36 * speed
-        let boost = 2.02 + 0.22 * speed + 0.30 * dClamp(s.nitro.intensity, 0.0, 1.0)
+        let drive = 1.05 + 0.14 * load + 0.06 * speed
+        let boost = 1.20 + 0.05 * dClamp(s.nitro.intensity, 0.0, 1.0)
         let rate = dLerp(drive, boost, reactiveFX.nitroMix)
         reactiveFX.ambientPhase = dRem(previousPhase + reactiveFX.dt * rate, 1.0)
     }
@@ -1836,12 +1889,7 @@ public func drawMiSportUltraNitro(canvas: DashCanvas, ctx: NitroEffectContext) {
     }
     // The base pass owns the clock. The immediate (zero-delay) overlay can
     // have activeMix == 1 on its first frame while nitroMix is still easing.
-    let phase = ctx.reactiveFX.ambientPhase * 2.0 * DASH_PI
-    let pulse = 0.76 + 0.24 * dSin(phase)
     let glow = mixColor(rgba(255.0, 181.0, 20.0), ctx.scheme.speedGlow, 0.32)
-    fwDrawLEDWave(canvas, sp, mid, cy, w, top, dotBottom, dial.waveScale, a, glow, phase)
-    canvas.translate(dx: mid, dy: cy)
-    canvas.scale(sx: sc, sy: sc)
-    fwArcPair(canvas, 112.0, 323.0, -22.5, 22.5, withAlpha(glow, a * pulse * 0.21), 5.0)
+    fwDrawLEDWave(canvas, sp, mid, cy, w, top, dotBottom, sc, strLen(dashboardSpeedText(ctx.s)) >= 3, a, glow, ctx.reactiveFX.ambientPhase)
     canvas.restore()
 }
