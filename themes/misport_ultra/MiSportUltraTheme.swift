@@ -20,7 +20,7 @@ import Foundation
 // swiftCase: miSportUltra
 // kotlinCase: MI_SPORT_ULTRA
 // tier: community
-// version: 1.4.20
+// version: 1.4.21
 // name: MiSport Ultra
 // shortTag: 亮金双弧仪表
 // subtitle: SU7 Ultra 风格 · 高能金色点阵 · 氮气加速光浪
@@ -2047,7 +2047,9 @@ private func fwCruise(_ c: DashCanvas, _ ctx: DashThemeContext, _ st: MiSportSty
         size: pt, weight: DashFontWeight.heavy, color: whiteCore, align: DashTextAlign.center,
         monoDigits: true, glowColor: fwSpeedGlow(ctx, st))
     if wallpaper { c.clearShadow() }
-    c.drawText(text: "km/h", x: mid, y: y + pt * 0.515, size: sp.id == "4.3inch" ? 10.0 : dMax(11.5, sc * 17.5),
+    let compact = sp.id == "4.3inch"
+    let unitY = y + pt * 0.515 + (compact ? 10.0 : 0.0)
+    c.drawText(text: "km/h", x: mid, y: unitY, size: compact ? 10.0 : dMax(11.5, sc * 17.5),
         weight: DashFontWeight.semibold, color: rgba(226.0, 236.0, 248.0, 0.61 - 0.28 * st.dialFade),
         align: DashTextAlign.center, kern: 0.8 * sc)
     if !sideLayout && fwShowGearLabel(ctx) {
