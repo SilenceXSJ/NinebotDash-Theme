@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Licensed under the GNU General Public License v3.0 with additional terms under Section 7 (see NOTICE).
 
-// Unofficial derivative by SilenceXSJ, modified 2026-12-18.
+// Unofficial derivative by SilenceXSJ, modified 2026-12-20.
 // Original MiSport 1.1.1 by @Fancy (https://github.com/zyfzsi).
 // https://github.com/zyfzsi/NinebotDash-Themes/blob/b8a203ac35b48ad693da3341b4a0cc5be0e49a32/themes/misport/MiSportTheme.swift
 
@@ -20,11 +20,11 @@ import Foundation
 // swiftCase: miSportUltra
 // kotlinCase: MI_SPORT_ULTRA
 // tier: community
-// version: 1.4.19
+// version: 1.4.20
 // name: MiSport Ultra
 // shortTag: 亮金双弧仪表
 // subtitle: SU7 Ultra 风格 · 高能金色点阵 · 氮气加速光浪
-// description: 基于 @Fancy 的 MiSport 1.1.1 改制的非官方主题。极核 6.2 寸和 AE3 采用居中码表，左侧为电量，右侧为功率与挡位，底栏记录本次行程、胎压、续航和电压。九号按屏蔽区布局，功率在码表下方，4.3 寸底栏避开原车指示灯。高功率或氮气触发时，金色光浪从车速数字向外展开，双弧变暗，挡位和横线隐去。极核保留两侧读数，九号隐藏功率行。时钟、胎压和天气保持常亮。支持导航分屏与自定义壁纸。
+// description: 基于 @Fancy 的 MiSport 1.1.1 改制的非官方主题。极核 6.2 寸和 AE3 采用居中码表，左侧为电量，右侧为功率与挡位，底栏记录本次行程、胎压、续航和电压。九号由原车仪表显示挡位，功率在码表下方，4.3 寸加粗双弧，底栏避开原车指示灯。高功率或氮气触发时，金色光浪从车速数字向外展开，双弧变暗。极核保留两侧读数，九号隐藏功率行。时钟、胎压和天气保持常亮。支持导航分屏与自定义壁纸。
 // author: @Fancy / SilenceXSJ
 // authorUrl: https://github.com/zyfzsi
 // appearance: dark
@@ -51,6 +51,13 @@ private func fwWorkBottom(_ sp: DashScreenProfile) -> Double {
 
 private func fwZeeho(_ sp: DashScreenProfile) -> Bool {
     return sp.id == "zeeho_6.2inch" || sp.id == "zeeho_ae3"
+}
+
+// Ninebot's native overlay already shows the gear. Keep the signal for shift effects.
+private func fwShowGearLabel(_ ctx: DashThemeContext) -> Bool {
+    let id = ctx.screen.id
+    if id == "4.3inch" || id == "5inch" || id == "7inch" { return false }
+    return ctx.signals.hasVehicleGear && ctx.fx.gearMix > 0.02
 }
 
 private func fwFullBarHeight(_ sp: DashScreenProfile, _ h: Double, _ u: Double) -> Double {
@@ -1000,7 +1007,7 @@ private func fwDrawScrollingSpeedBrackets(
     if !wide { fwInnerGlow(canvas, v, r, down ? mixColor(arc, tint, 0.31) : arc, (0.26 + 0.09 * load) * a * focus) }
     let line = a * (1.0 - 0.965 * style.dialFade)
     let outline = mixColor(arc, titanium, style.dialFade)
-    let width = dMax(1.85 / sc, 1.85 / 0.47)
+    let width = panel ? 2.2 / sc : dMax(1.85 / sc, 1.85 / 0.47)
     fwArcPair(canvas, cx, r, -22.5, 22.5, withAlpha(arc, (panel ? 0.105 : 0.22) * a * focus), width * 2.0)
     fwArcPair(canvas, cx, r, -22.5, 22.5, withAlpha(outline, a * (0.94 - 0.705 * style.dialFade)), width)
     fwArcPair(canvas, cx, r, -8.0, 8.0, withAlpha(style.coreColor, 0.72 * line), 1.4)
@@ -1113,7 +1120,7 @@ private func fwDrawGearGlyphText(
         ? withAlpha(st.modeColor, (0.35 + 0.45 * shiftPulse) * gMix)
         : withAlpha(st.modeColor, 0.26 * gMix)
 
-    if cockpit && ctx.screen.id != "5inch" && ctx.screen.id != "4.3inch" {
+    if cockpit {
         canvas.drawArc(cx: cx, cy: cy, radius: fontSize * 0.85, startDeg: 130.0, endDeg: 410.0,
             color: withAlpha(lightenColor(st.modeColor, 0.54), 0.40 * gMix * (1.0 - st.dialFade)),
             lineWidth: dMax(1.1, fontSize * 0.054), cap: DashLineCap.butt)
@@ -1435,14 +1442,9 @@ private func fwDrawCompactNavTelemetryPanel(
         fwDrawWideText(canvas: canvas, text: speed, x: innerX, y: mainY, stretchX: 1.04,
             size: font, weight: DashFontWeight.heavy, color: withAlpha(pal.textPrimary, a),
             align: DashTextAlign.left, monoDigits: true)
-        let gear = ctx.signals.hasVehicleGear && ctx.fx.gearMix > 0.02
         let unitX = innerRight - labelSize * 1.25
-        canvas.drawText(text: "km/h", x: unitX, y: mainY + (gear ? h * 0.105 : 0.0),
+        canvas.drawText(text: "km/h", x: unitX, y: mainY,
             size: labelSize, weight: DashFontWeight.semibold, color: withAlpha(pal.textSecondary, a), align: DashTextAlign.center)
-        if gear {
-            fwDrawGearGlyphText(canvas: canvas, cx: unitX, cy: mainY - h * 0.10,
-                fontSize: labelSize * 1.28, ctx: ctx, st: st, alpha: a)
-        }
         let pwrY = rect.y + h * (small ? 0.531 : 0.585)
         let weatherW = small ? 0.0 : dMin(innerW * 0.38, 4.8 * labelSize)
         if !small { fwWeather(canvas, ctx, innerX, pwrY, labelSize, weatherW, false) }
@@ -1475,8 +1477,8 @@ private func fwDrawCompactNavTelemetryPanel(
     }
     let barSc = dClamp(dMin(innerW / 180.0, h / 210.0), 0.55, 2.2)
 
-    // 1. Giant Speed + km/h + Pure-Character Gear Centered Underneath
-    let hasGear = ctx.signals.hasVehicleGear && ctx.fx.gearMix > 0.02
+    // 1. Speed and unit, with space for a gear label only when drawn.
+    let hasGear = fwShowGearLabel(ctx)
     let speedStr = dashboardSpeedText(ctx.s)
     let is3 = strLen(speedStr) >= 3
     let speedPt = dClamp(dMin(h * (hasGear ? 0.268 : 0.285), innerW * (is3 ? 0.30 : 0.42)), 23.0, 120.0 * hiScale)
@@ -2048,10 +2050,9 @@ private func fwCruise(_ c: DashCanvas, _ ctx: DashThemeContext, _ st: MiSportSty
     c.drawText(text: "km/h", x: mid, y: y + pt * 0.515, size: sp.id == "4.3inch" ? 10.0 : dMax(11.5, sc * 17.5),
         weight: DashFontWeight.semibold, color: rgba(226.0, 236.0, 248.0, 0.61 - 0.28 * st.dialFade),
         align: DashTextAlign.center, kern: 0.8 * sc)
-    if !sideLayout && ctx.signals.hasVehicleGear && ctx.fx.gearMix > 0.02 {
+    if !sideLayout && fwShowGearLabel(ctx) {
         let gearPt = dClamp(sc * 34.0, 13.0, 30.0)
-        let ring = sp.id != "4.3inch" && sp.id != "5inch"
-        let gearY = y + 122.5 * sc - gearPt * (ring ? 0.33 : 0.12)
+        let gearY = y + 122.5 * sc - gearPt * 0.33
         fwDrawGearGlyphText(canvas: c, cx: mid, cy: gearY, fontSize: gearPt, ctx: ctx, st: st, alpha: 1.0)
     }
     fwDrawScrollingSpeedBrackets(canvas: c, ctx: ctx, midX: mid, dial: dial,
